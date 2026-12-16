@@ -1,0 +1,314 @@
+<!-- Draft — not legal advice; review before publishing. -->
+<!--
+  Fill in every [PLACEHOLDER] and resolve every [REVIEW] note before publishing.
+  Remove the [REVIEW] markers (and this comment) from the published version.
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Carta — Privacy Policy</title>
+  <meta name="description" content="Privacy policy for Carta, the AI evening planner app.">
+  <style>
+    :root {
+      --bg: #ffffff;
+      --fg: #1d1d1f;
+      --muted: #5f6368;
+      --accent: #6c3ce0;
+      --border: #e3e3e8;
+      --note-bg: #fff6d6;
+      --note-fg: #6b4e00;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #121214;
+        --fg: #ececf1;
+        --muted: #a1a1aa;
+        --accent: #a98bff;
+        --border: #2c2c33;
+        --note-bg: #3a3014;
+        --note-fg: #ffe28a;
+      }
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    main { max-width: 760px; margin: 0 auto; padding: 24px 20px 64px; }
+    header { border-bottom: 1px solid var(--border); margin-bottom: 24px; padding-bottom: 16px; }
+    .app { color: var(--accent); font-weight: 700; letter-spacing: .02em; text-transform: uppercase; font-size: 13px; }
+    h1 { font-size: 28px; line-height: 1.25; margin: 4px 0 8px; }
+    h2 { font-size: 20px; margin: 32px 0 8px; }
+    h3 { font-size: 17px; margin: 20px 0 6px; }
+    p, li { overflow-wrap: anywhere; }
+    .meta { color: var(--muted); font-size: 14px; margin: 0; }
+    a { color: var(--accent); }
+    ul { padding-left: 22px; }
+    li { margin: 4px 0; }
+    .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 12px 0; }
+    table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 15px; }
+    th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+    th { background: rgba(127, 127, 127, .08); }
+    .review { background: var(--note-bg); color: var(--note-fg); padding: 1px 6px; border-radius: 4px; font-size: 14px; font-weight: 600; }
+    .callout { border-left: 4px solid var(--accent); background: rgba(127, 127, 127, .06); padding: 10px 14px; margin: 16px 0; border-radius: 0 6px 6px 0; }
+    nav ol { padding-left: 22px; columns: 2; column-gap: 32px; }
+    @media (max-width: 520px) { nav ol { columns: 1; } h1 { font-size: 24px; } }
+    footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="app">Carta</div>
+    <h1>Privacy Policy</h1>
+    <p class="meta">Effective date: [EFFECTIVE DATE] &middot; Last updated: [EFFECTIVE DATE]</p>
+  </header>
+
+  <p>
+    This Privacy Policy explains how <strong>[DEVELOPER NAME]</strong> (&ldquo;we&rdquo;, &ldquo;us&rdquo;)
+    collects, uses, shares and protects information when you use <strong>Carta</strong>, an AI-powered
+    evening planner for Indian cities (the &ldquo;App&rdquo;), and the Carta backend service that powers it.
+  </p>
+  <div class="callout">
+    <strong>In short:</strong> we collect your email (unless you use a guest account), the preferences you set,
+    and the chat messages you send so that we can generate evening plans. Your messages are processed by Google
+    Gemini to create those plans. We do not sell your data, we do not show ads, and you can delete your account
+    and data at any time from <em>Settings &rarr; Delete account</em>.
+  </div>
+
+  <nav aria-label="Contents">
+    <ol>
+      <li><a href="#collect">Information we collect</a></li>
+      <li><a href="#use">How we use it</a></li>
+      <li><a href="#ai">AI-generated content</a></li>
+      <li><a href="#third-parties">Third-party processors</a></li>
+      <li><a href="#retention">Retention</a></li>
+      <li><a href="#deletion">Deleting your account</a></li>
+      <li><a href="#security">Security</a></li>
+      <li><a href="#children">Children</a></li>
+      <li><a href="#rights">Your rights (incl. India DPDP Act)</a></li>
+      <li><a href="#changes">Changes to this policy</a></li>
+      <li><a href="#contact">Contact us</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="collect">1. Information we collect</h2>
+
+  <h3>Information you provide</h3>
+  <ul>
+    <li><strong>Account information.</strong> If you sign up, your <strong>email address</strong> and a password.
+      Passwords are handled by our authentication provider (Supabase Auth) and are stored only in hashed form; we never
+      see your password in plain text. You can instead <strong>continue as a guest</strong>, which creates an anonymous
+      account with no email address.</li>
+    <li><strong>Profile preferences.</strong> Your city, preferred cuisines, liked event types, maximum budget and
+      maximum travel distance. The App also learns from the plans it creates and may add cuisines or event types to
+      these preferences automatically.</li>
+    <li><strong>Home location (optional).</strong> Our database has optional fields for an approximate home
+      latitude/longitude. The current version of the App does not ask for or collect your device location and does not
+      request the location permission. If a future version lets you set a home location, it will be optional and used
+      only to find nearby places. <span class="review">[REVIEW]</span></li>
+    <li><strong>Chat messages.</strong> The text you type to Carta (for example &ldquo;Plan Saturday evening, budget
+      &#8377;1500, I love biryani&rdquo;), and, when you ask for changes, the previous plan it refers to. Please don&rsquo;t
+      include sensitive personal information in your messages.</li>
+    <li><strong>Ratings.</strong> When you mark a stop as &ldquo;liked&rdquo; or &ldquo;skipped&rdquo;, we use that to
+      tune your preferences.</li>
+    <li><strong>Booking status.</strong> Whether a booking for a stop is pending, confirmed or cancelled, and any external
+      booking link. Carta does not process payments and does not collect payment card details.</li>
+    <li><strong>AI content reports.</strong> If you report an AI response, we store the reason you choose, the reported
+      message text, the title of the related plan (if any), your account ID and the time of the report.</li>
+  </ul>
+
+  <h3>Information created when you use the App</h3>
+  <ul>
+    <li><strong>Itineraries.</strong> The plans Carta generates for you: title, date, summary, estimated cost, and each
+      stop (time, type, venue name, address, map coordinates, cost estimate, duration, notes, external link), plus venue
+      details fetched while building the plan.</li>
+    <li><strong>Account identifiers.</strong> A random user ID assigned by Supabase, and the access tokens the App uses
+      to prove to our servers that requests come from you.</li>
+    <li><strong>Server logs.</strong> Our backend keeps technical logs (time, request ID, a shortened user ID, errors) to
+      keep the service running and secure. <strong>Chat messages are not written to logs in plain text</strong>; only a
+      one-way hash of the message is logged. Your IP address is held briefly in server memory for rate limiting. Our hosting and infrastructure providers may also record IP addresses in
+      their own access logs.</li>
+    <li><strong>On-device data.</strong> To work offline, the App keeps a local copy of your profile, itineraries and
+      booking status on your device (via PowerSync). This copy is removed when you uninstall the App.</li>
+  </ul>
+
+  <h3>Information we do not collect</h3>
+  <p>
+    We do not collect your contacts, photos, files, microphone audio, precise device location, advertising ID, or
+    payment information. The App contains no ads and no third-party analytics or advertising SDKs.
+    <span class="review">[REVIEW: update this list if you add crash reporting (e.g. Sentry/Crashlytics) or analytics]</span>
+  </p>
+
+  <h2 id="use">2. How we use information</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Purpose</th><th>Information used</th></tr></thead>
+      <tbody>
+        <tr><td>Create and secure your account, sign you in</td><td>Email, password (hashed), user ID, access tokens</td></tr>
+        <tr><td>Generate personalised evening plans</td><td>Chat messages, previous plan, profile preferences</td></tr>
+        <tr><td>Save and show your plans, including offline</td><td>Itineraries, stops, booking status</td></tr>
+        <tr><td>Improve future suggestions for you</td><td>Ratings, preferences learned from your plans</td></tr>
+        <tr><td>Keep AI output safe and respond to reports</td><td>AI content reports</td></tr>
+        <tr><td>Prevent abuse (rate limiting), debug and secure the service</td><td>User ID, hashed messages, server logs</td></tr>
+        <tr><td>Comply with law and respond to your requests</td><td>Any of the above, as needed</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>We do not sell your personal data, use it for advertising, or use it to build profiles for anyone else.</p>
+
+  <h2 id="ai">3. AI-generated content</h2>
+  <p>
+    Plans and replies are generated by an AI model (Google Gemini) using public event and place data. They can be
+    inaccurate, out of date or unsuitable: always check venue details, opening hours, prices and safety yourself
+    before you go. You can report any response you find offensive or harmful using the report option in the App;
+    we review reports and use them to improve safety.
+  </p>
+
+  <h2 id="third-parties">4. Third-party processors</h2>
+  <p>We use the following service providers to run Carta. They process data on our behalf, under their own terms and privacy policies.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Provider</th><th>What it does</th><th>Data it receives</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><a href="https://supabase.com/privacy" rel="noopener">Supabase</a></td>
+          <td>Authentication and database hosting</td>
+          <td>Email, hashed password, user ID, profile, itineraries, ratings-derived preferences, booking status, AI reports</td>
+        </tr>
+        <tr>
+          <td><a href="https://www.powersync.com/legal/privacy-policy" rel="noopener">PowerSync</a></td>
+          <td>Syncs your data between the database and your device for offline use</td>
+          <td>Your profile, itineraries, stops and booking status, and your user ID</td>
+        </tr>
+        <tr>
+          <td><a href="https://policies.google.com/privacy" rel="noopener">Google (Gemini API)</a></td>
+          <td>AI model that understands your request and writes your plan</td>
+          <td>Your chat message, previous plan (if any), and preferences (city, cuisines, event types, budget). No email or name is sent.
+            <span class="review">[REVIEW: use a paid Gemini API tier — on the free tier Google may use prompts and responses to improve its products]</span></td>
+        </tr>
+        <tr>
+          <td>[HOSTING PROVIDER, e.g. Railway]</td>
+          <td>Hosts the Carta backend server</td>
+          <td>All requests to the backend, server logs, IP addresses</td>
+        </tr>
+        <tr>
+          <td>PredictHQ, Ticketmaster</td>
+          <td>Event listings</td>
+          <td>A search location (city centre, or your home location if you set one), date and event categories. Requests come from our server, not your device; no account details are sent.</td>
+        </tr>
+        <tr>
+          <td>OpenStreetMap / Overpass API, OpenRouteService</td>
+          <td>Restaurants, attractions, fuel stations and routes</td>
+          <td>Search coordinates (city centre or home location, and event locations). Sent from our server; no account details.</td>
+        </tr>
+        <tr>
+          <td>Serper</td>
+          <td>Web search for things to do</td>
+          <td>A search query containing the city name. Sent from our server; no account details.</td>
+        </tr>
+        <tr>
+          <td><a href="https://osmfoundation.org/wiki/Privacy_Policy" rel="noopener">OpenStreetMap tile servers</a></td>
+          <td>Map images shown in the App</td>
+          <td>Your device loads map tiles directly from OpenStreetMap, which therefore sees your <strong>IP address</strong>, the map area being viewed, and the App&rsquo;s identifier.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    Some of these providers store or process data outside India (for example in the United States or the EU).
+    Where data is transferred abroad, we rely on the providers&rsquo; contractual and security commitments.
+    <span class="review">[REVIEW: confirm your Supabase project region and any transfer restrictions notified under the DPDP Act]</span>
+  </p>
+  <p>
+    We may also disclose information if required by law, to protect the rights, safety or property of our users or
+    others, or as part of a merger or sale of the App (in which case this policy will continue to apply to your data).
+  </p>
+
+  <h2 id="retention">5. Retention</h2>
+  <ul>
+    <li><strong>Account, profile, itineraries, stops, booking status:</strong> kept while your account exists and deleted when you delete your account.</li>
+    <li><strong>Guest accounts:</strong> kept like other accounts until deleted. If you uninstall the App without deleting a guest account you cannot sign back into it; inactive guest accounts may be deleted after [N] days. <span class="review">[REVIEW]</span></li>
+    <li><strong>Chat messages:</strong> not stored in our database as a chat history. A message and its reply may be held in server memory for up to 5 minutes to avoid duplicate processing. The resulting plan is saved as an itinerary (above).</li>
+    <li><strong>AI content reports:</strong> may be kept in anonymised form (unlinked from your account) for up to [N] days after account deletion for safety purposes. <span class="review">[REVIEW: the current backend deletes ai_reports together with the account (DELETE /api/account + ON DELETE CASCADE). Keep this retention text only if you change the code to anonymise and keep reports; otherwise list reports as deleted]</span></li>
+    <li><strong>Server logs:</strong> rotated and deleted within [N] days. <span class="review">[REVIEW]</span></li>
+    <li><strong>Backups:</strong> deleted data may persist in our providers&rsquo; encrypted backups for a limited period (typically up to [N] days) until they are overwritten. <span class="review">[REVIEW]</span></li>
+  </ul>
+
+  <h2 id="deletion">6. Deleting your account</h2>
+  <p>You can delete your account and data at any time:</p>
+  <ul>
+    <li><strong>In the App:</strong> open <em>Settings &rarr; Delete account</em> and confirm.</li>
+    <li><strong>Without the App:</strong> follow the instructions on our
+      <a href="account-deletion.html">account deletion page</a> ([ACCOUNT DELETION URL]).</li>
+  </ul>
+  <p>Deletion removes your sign-in account, profile, itineraries, stops and booking status. Uninstalling the App only removes the copy on your device.</p>
+
+  <h2 id="security">7. Security</h2>
+  <ul>
+    <li>All traffic between the App and our servers and providers is encrypted in transit (HTTPS/TLS).</li>
+    <li>Passwords are hashed by Supabase Auth. Every request to our backend must carry a valid, signed access token, and our server only acts on the account that token belongs to.</li>
+    <li>Database row-level security restricts each user to their own data.</li>
+    <li>Chat messages are hashed in logs, and requests are rate-limited to prevent abuse.</li>
+    <li>Server-side secrets (such as database admin keys and API keys) are never shipped inside the App.</li>
+  </ul>
+  <p>No system is perfectly secure. If we become aware of a personal data breach affecting you, we will notify you and the relevant authorities as required by law.</p>
+
+  <h2 id="children">8. Children</h2>
+  <p>
+    Carta is intended for users who are <strong>18 years of age or older</strong>. It is not directed to children, and
+    we do not knowingly collect personal data from anyone under 18 (or under 13 anywhere). Under India&rsquo;s Digital
+    Personal Data Protection Act, 2023, processing a child&rsquo;s data requires verifiable parental consent, which the App
+    does not collect. If you believe a child has given us personal data, contact us at [CONTACT EMAIL] and we will delete it.
+    <span class="review">[REVIEW: confirm the 18+ age requirement and set the matching target audience in Play Console]</span>
+  </p>
+
+  <h2 id="rights">9. Your rights</h2>
+  <p>Subject to applicable law, you have the right to:</p>
+  <ul>
+    <li><strong>Access</strong> a summary of the personal data we hold about you and how we process it;</li>
+    <li><strong>Correct or update</strong> inaccurate or incomplete data (you can edit your preferences in the App);</li>
+    <li><strong>Erase</strong> your data (see <a href="#deletion">Deleting your account</a>);</li>
+    <li><strong>Withdraw consent</strong> at any time, by deleting your account or contacting us &mdash; this does not affect processing done before withdrawal;</li>
+    <li><strong>Grievance redressal</strong>: raise a complaint with us and receive a response;</li>
+    <li><strong>Nominate</strong> another person to exercise your rights in the event of your death or incapacity.</li>
+  </ul>
+  <h3>India &mdash; Digital Personal Data Protection Act, 2023 (DPDP Act)</h3>
+  <p>
+    For users in India, [DEVELOPER NAME] is the <em>Data Fiduciary</em> for your personal data. We process your data on
+    the basis of the consent you give when you create an account and use the App, for the purposes described above.
+    To exercise any right, or to raise a grievance, contact our grievance contact below. We will respond within the
+    period required by law [REVIEW: e.g. within 90 days or any shorter period prescribed by the DPDP Rules]. If you are not satisfied
+    with our response, you may complain to the Data Protection Board of India.
+  </p>
+  <p>
+    If you are located elsewhere (for example in the EU/UK), you may have similar rights under local law, including the
+    right to data portability and to complain to your local data protection authority.
+  </p>
+
+  <h2 id="changes">10. Changes to this policy</h2>
+  <p>
+    We may update this policy from time to time. We will change the &ldquo;Last updated&rdquo; date above and, for material
+    changes, notify you in the App before they take effect. Continuing to use the App after changes take effect means you
+    accept the updated policy.
+  </p>
+
+  <h2 id="contact">11. Contact us</h2>
+  <p>
+    <strong>[DEVELOPER NAME]</strong><br>
+    [POSTAL ADDRESS] <span class="review">[REVIEW: optional for individuals; required for some account types]</span><br>
+    Email: <a href="mailto:[CONTACT EMAIL]">[CONTACT EMAIL]</a><br>
+    Grievance contact (DPDP Act): [GRIEVANCE OFFICER NAME / ROLE], <a href="mailto:[CONTACT EMAIL]">[CONTACT EMAIL]</a>
+  </p>
+
+  <footer>
+    &copy; [YEAR] [DEVELOPER NAME]. &middot; <a href="account-deletion.html">Delete your Carta account</a>
+  </footer>
+</main>
+</body>
+</html>

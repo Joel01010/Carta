@@ -44,3 +44,7 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 assets/.env
+
+# Stray test output
+test_out*.txt
+test_log.txt
