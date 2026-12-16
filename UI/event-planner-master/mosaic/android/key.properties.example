@@ -1,0 +1,14 @@
+# Release signing for Google Play.
+#
+# 1. Copy this file to android/key.properties and fill in the real values.
+# 2. android/key.properties and the .jks keystore must NEVER be committed:
+#    both are listed in android/.gitignore (key.properties, **/*.jks, **/*.keystore).
+#    Back them up somewhere safe (password manager); losing the upload key means
+#    asking Google Play support for a reset.
+#
+# storeFile is resolved relative to android/app/, or use an absolute path, e.g.
+# /home/you/keys/carta-upload.jks (Windows: C:\\Users\\you\\keys\\carta-upload.jks).
+storePassword=CHANGE_ME
+keyPassword=CHANGE_ME
+keyAlias=upload
+storeFile=/absolute/path/to/upload-keystore.jks
