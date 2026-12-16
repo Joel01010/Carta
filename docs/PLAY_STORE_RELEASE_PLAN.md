@@ -33,13 +33,23 @@ Most fixes are small; the largest piece of work is securing the backend API.
 - Docs: draft privacy policy and account deletion pages (`docs/legal/`), Data safety draft
   (`docs/PLAY_DATA_SAFETY.md`), README release steps. Stray logs removed; `.mcp.json` token moved to env.
 
-**Still on you:**
-- Rotate the `AUTH_TOKEN` that was committed in `.mcp.json` (it is still in git history).
-- Create the upload keystore and `android/key.properties`; build and test the AAB on a real device.
-- Deploy the backend over HTTPS; run `migrations/002_security_hardening.sql` (or the full migration on a new project).
-- Fill the placeholders in `docs/legal/*` and `docs/PLAY_DATA_SAFETY.md`, publish the pages, set
-  `PRIVACY_POLICY_URL` / `ACCOUNT_DELETION_URL` in `assets/.env`.
-- Replace the default Flutter launcher icon; store listing assets; Play Console forms; closed testing.
+Also done (second pass): original app icon (adaptive + themed, iOS, web), Play icon and feature graphic
+(`docs/store/`), store listing copy (`docs/store/listing.md`), finished legal pages with contact details,
+`.nojekyll` for GitHub Pages, and a CI workflow (`tools/ci/ci.yml`) that builds the release app and the signed bundle.
+
+**Still on you** (each needs your accounts or a permission this session doesn't have):
+1. **Rotate the `AUTH_TOKEN` that was committed in `.mcp.json`.** The repo is public, so it is exposed in git history.
+2. **Turn on GitHub Pages:** repo Settings → Pages → Deploy from a branch → `claude/relaxed-planck-6d0dw2`, folder `/docs`
+   (switch to `main` after merging). Then check https://joel01010.github.io/Carta/legal/privacy-policy.html loads.
+3. **Database:** "Joel01010's Project" didn't answer any query (even `select 1`) from this session. Check it in the
+   Supabase dashboard (restart it if needed), then run `carta_backend/migrations/002_security_hardening.sql` in the SQL editor.
+4. **Install CI:** `git mv tools/ci/ci.yml .github/workflows/ci.yml` and push from your machine.
+5. **Upload key:** create it with `keytool` (README), then either keep `android/key.properties` locally or add the
+   repo secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `ANDROID_KEY_ALIAS`, `APP_ENV`.
+6. **Deploy the backend** on Railway (env vars from `carta_backend/.env.example`) and put its `https://` URL in the production `assets/.env`.
+7. **Play Console:** create the app, upload the bundle to internal testing, take screenshots on a real phone
+   (list in `docs/store/listing.md`), fill Data safety (`docs/PLAY_DATA_SAFETY.md`), content rating, target audience 18+,
+   then closed testing (12 testers / 14 days for personal accounts created after Nov 2023) and production.
 
 ## Findings
 
