@@ -41,3 +41,29 @@ Future<void> initPowerSync() async {
     // ignore — app works without PowerSync, screens fall back to Supabase REST
   }
 }
+
+/// True after [clearPowerSyncData] until [reconnectPowerSyncIfNeeded] runs.
+bool _needsReconnect = false;
+
+/// Disconnect from the sync service and wipe all locally synced data.
+///
+/// Call on sign-out and after account deletion so the next user on this
+/// device never sees the previous user's itineraries.
+Future<void> clearPowerSyncData() async {
+  final db = _powersyncDb;
+  if (db == null) return;
+  await db.disconnectAndClear();
+  _needsReconnect = true;
+}
+
+/// Re-establish sync after a previous [clearPowerSyncData] (e.g. on next login).
+Future<void> reconnectPowerSyncIfNeeded() async {
+  final db = _powersyncDb;
+  if (db == null || !_needsReconnect) return;
+  _needsReconnect = false;
+  try {
+    await db.connect(connector: SupabaseConnector(db));
+  } catch (_) {
+    // ignore — app works without PowerSync
+  }
+}

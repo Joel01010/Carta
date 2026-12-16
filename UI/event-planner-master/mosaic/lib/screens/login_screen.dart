@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../theme/app_theme.dart';
+import '../widgets/privacy_policy_link.dart';
 
 /// Login screen — email/password sign in, sign up, or guest access.
 class LoginScreen extends StatefulWidget {
@@ -245,9 +246,10 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 20),
 
-                // Create account link
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                // Create account link (Wrap, so large accessibility font sizes don't overflow)
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text("Don't have an account? ",
                         style: GoogleFonts.outfit(color: AppColors.textSecondary, fontSize: 13)),
@@ -292,6 +294,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
                 ),
+                const SizedBox(height: 16),
+                const Center(child: PrivacyPolicyLink()),
                 const SizedBox(height: 32),
               ],
             ),

@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'theme/app_theme.dart';
 import 'core/supabase_connector.dart';
 import 'core/powersync_connector.dart';
@@ -26,6 +29,11 @@ void main() async {
     await dotenv.load(fileName: "assets/.env");
   } catch (e) {
     debugPrint('dotenv load failed (using defaults): $e');
+  }
+
+  final backendError = AppConfig.backendConfigError;
+  if (backendError != null) {
+    debugPrint('ERROR: invalid backend configuration: $backendError');
   }
 
   // Initialise Supabase (required for auth)
@@ -56,7 +64,11 @@ class CartaApp extends StatelessWidget {
       title: 'Carta',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.dark,
-      home: const _AuthGate(),
+      // Release builds without an https BACKEND_URL show an explicit error
+      // instead of silently talking to the emulator address.
+      home: AppConfig.backendConfigError != null
+          ? const _ConfigErrorScreen()
+          : const _AuthGate(),
     );
   }
 }
@@ -77,11 +89,36 @@ class _AuthGate extends StatefulWidget {
 class _AuthGateState extends State<_AuthGate> {
   bool _ready = false;
   _AuthStep _step = _AuthStep.login;
+  StreamSubscription<AuthState>? _authSub;
 
   @override
   void initState() {
     super.initState();
+    _listenForSignOut();
     _checkAuth();
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
+  }
+
+  /// Return to the login screen whenever the session ends (sign out from
+  /// settings, account deletion, or an expired refresh token).
+  void _listenForSignOut() {
+    try {
+      _authSub = supabase.auth.onAuthStateChange.listen((data) {
+        if (data.event == AuthChangeEvent.signedOut && mounted) {
+          setState(() {
+            _ready = true;
+            _step = _AuthStep.login;
+          });
+        }
+      }, onError: (Object e) => debugPrint('Auth state error: $e'));
+    } catch (e) {
+      debugPrint('Auth state listener unavailable: $e');
+    }
   }
 
   Future<void> _checkAuth() async {
@@ -127,6 +164,7 @@ class _AuthGateState extends State<_AuthGate> {
   void _onLoginSuccess() {
     // After login, re-check to decide onboarding vs main
     setState(() => _ready = false);
+    reconnectPowerSyncIfNeeded();
     _checkAuth();
   }
 
@@ -155,6 +193,41 @@ class _AuthGateState extends State<_AuthGate> {
 }
 
 enum _AuthStep { login, onboarding, main }
+
+/// Shown instead of the app when a release build has no valid https BACKEND_URL.
+class _ConfigErrorScreen extends StatelessWidget {
+  const _ConfigErrorScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.cloud_off_rounded, color: AppColors.statusCancelled, size: 48),
+              const SizedBox(height: 16),
+              Text('Carta can\'t connect',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.outfit(
+                      color: AppColors.textPrimary, fontSize: 20, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              Text(
+                'This version of the app is not configured correctly. '
+                'Please update Carta from the Play Store or try again later.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.outfit(
+                    color: AppColors.textSecondary, fontSize: 13, height: 1.5),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Bottom-nav tab shell with Chat, Plan, Wallet tabs.
 class _MainShell extends StatefulWidget {

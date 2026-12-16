@@ -13,6 +13,8 @@ import '../widgets/timeline_route_widget.dart';
 import '../widgets/local_sync_indicator.dart';
 import '../widgets/glass_input_bar.dart';
 import '../widgets/itinerary_bottom_sheet.dart';
+import '../widgets/report_dialog.dart';
+import 'settings_screen.dart';
 
 // ---------------------------------------------------------------------------
 // Chat message model
@@ -23,8 +25,15 @@ class ChatMessage {
   final String text;
   final MessageRole role;
   final DateTime time;
-  ChatMessage({required this.text, required this.role, DateTime? time})
-      : time = time ?? DateTime.now();
+
+  /// True for AI-generated replies, which users can report (Play AI-content policy).
+  final bool reportable;
+  ChatMessage({
+    required this.text,
+    required this.role,
+    DateTime? time,
+    this.reportable = false,
+  }) : time = time ?? DateTime.now();
 }
 
 // ---------------------------------------------------------------------------
@@ -78,7 +87,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
     try {
       final response = await CartaApiService.instance.sendChat(
-        userId: _userId,
         message: text,
         previousItinerary: _currentItinerary?.toJson(),
       );
@@ -87,7 +95,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
       setState(() {
         _isLoading = false;
-        _messages.add(ChatMessage(text: response.reply, role: MessageRole.ai));
+        _messages.add(ChatMessage(
+            text: response.reply, role: MessageRole.ai, reportable: true));
       });
 
       // If we got an itinerary, show the bottom sheet
@@ -258,6 +267,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             const LocalSyncIndicator(),
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: 'Settings',
+              icon: const Icon(Icons.settings_rounded, color: AppColors.textSecondary, size: 22),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const SettingsScreen()),
+              ),
+            ),
           ]),
         ],
       ),
@@ -327,7 +344,14 @@ class _HomeScreenState extends State<HomeScreen> {
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Column(
-            children: _messages.map((msg) => _ChatBubble(message: msg)).toList()),
+            children: _messages
+                .map((msg) => _ChatBubble(
+                      message: msg,
+                      onReport: msg.reportable
+                          ? () => ReportDialog.show(context, messageText: msg.text)
+                          : null,
+                    ))
+                .toList()),
       ),
       if (_isLoading)
         Padding(
@@ -364,9 +388,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     decoration: BoxDecoration(
                         color: AppColors.neonBlue, borderRadius: BorderRadius.circular(2))),
                 const SizedBox(width: 8),
-                Text('Events Hub',
-                    style: GoogleFonts.outfit(
-                      color: AppColors.textPrimary, fontSize: 20, fontWeight: FontWeight.w700)),
+                Flexible(
+                  child: Text('Events Hub',
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.outfit(
+                        color: AppColors.textPrimary, fontSize: 20, fontWeight: FontWeight.w700)),
+                ),
               ]),
             ),
             if (_currentItinerary != null)
@@ -565,7 +592,10 @@ class _HomeScreenState extends State<HomeScreen> {
 // ---------------------------------------------------------------------------
 class _ChatBubble extends StatelessWidget {
   final ChatMessage message;
-  const _ChatBubble({required this.message});
+
+  /// Shown as a small flag button next to AI replies that can be reported.
+  final VoidCallback? onReport;
+  const _ChatBubble({required this.message, this.onReport});
 
   bool get isAI => message.role == MessageRole.ai;
 
@@ -624,6 +654,14 @@ class _ChatBubble extends StatelessWidget {
                     color: AppColors.textPrimary, fontSize: 13.5, height: 1.5)),
             ),
           ),
+          if (isAI && onReport != null)
+            IconButton(
+              tooltip: 'Report response',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.outlined_flag_rounded,
+                  size: 16, color: AppColors.textSecondary.withValues(alpha: 0.7)),
+              onPressed: onReport,
+            ),
           if (!isAI) ...[
             Container(
               width: 32, height: 32,

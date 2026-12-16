@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_theme.dart';
 import '../models/chat_response.dart';
+import 'report_dialog.dart';
 
 /// Slide-up itinerary sheet shown when AI returns a plan.
 class ItineraryBottomSheet extends StatelessWidget {
@@ -138,6 +139,20 @@ class ItineraryBottomSheet extends StatelessWidget {
               ),
             ),
           ]),
+          const SizedBox(height: 8),
+          Center(
+            child: TextButton.icon(
+              onPressed: () => ReportDialog.show(
+                context,
+                itineraryTitle: itinerary.title,
+                messageText: itinerary.summary,
+              ),
+              icon: const Icon(Icons.outlined_flag_rounded,
+                  size: 16, color: AppColors.textSecondary),
+              label: Text('Report this plan',
+                  style: GoogleFonts.outfit(color: AppColors.textSecondary, fontSize: 12)),
+            ),
+          ),
         ]),
       ),
     );

@@ -290,7 +290,6 @@ class _StopsList extends StatelessWidget {
             final stopId = stops.first['id']?.toString() ?? '';
             final rating = direction == DismissDirection.startToEnd ? 'liked' : 'skipped';
             CartaApiService.instance.rateStop(
-              userId: userId,
               stopId: stopId,
               rating: rating,
             );
