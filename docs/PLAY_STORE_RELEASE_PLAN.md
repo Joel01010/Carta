@@ -19,6 +19,28 @@ Most fixes are small; the largest piece of work is securing the backend API.
 | Flutter build / tests | — | **Not run**: no Flutter SDK in this environment |
 | Real device / release AAB | — | **Not done**: needs your machine and signing key |
 
+## Status (updated 2026-12-16)
+
+**Done in code** (branch `claude/relaxed-planck-6d0dw2`):
+- Android: INTERNET permission, release signing from `key.properties` (`bundleRelease` fails without it),
+  R8 on, target/compile SDK ≥ 36, app name "Carta", app ID **`com.joel01010.carta`** (iOS bundle ID too).
+- Backend: Supabase JWT verification on all `/api/*`; user id from the token; per-IP rate limit;
+  `DELETE /api/account`; `POST /api/report` + `ai_reports` table; fixed RLS insert policies that let any
+  anon-key client write into other users' rows (`carta_backend/migrations/002_security_hardening.sql`). 46 tests pass.
+- App: auth header with refresh-and-retry, Settings screen (privacy policy, sign out, delete account),
+  report action on AI replies and plans, privacy link on login, release builds reject non-https `BACKEND_URL`,
+  overflow fixes. `flutter analyze` clean, 7 tests pass (Flutter 3.50.3).
+- Docs: draft privacy policy and account deletion pages (`docs/legal/`), Data safety draft
+  (`docs/PLAY_DATA_SAFETY.md`), README release steps. Stray logs removed; `.mcp.json` token moved to env.
+
+**Still on you:**
+- Rotate the `AUTH_TOKEN` that was committed in `.mcp.json` (it is still in git history).
+- Create the upload keystore and `android/key.properties`; build and test the AAB on a real device.
+- Deploy the backend over HTTPS; run `migrations/002_security_hardening.sql` (or the full migration on a new project).
+- Fill the placeholders in `docs/legal/*` and `docs/PLAY_DATA_SAFETY.md`, publish the pages, set
+  `PRIVACY_POLICY_URL` / `ACCOUNT_DELETION_URL` in `assets/.env`.
+- Replace the default Flutter launcher icon; store listing assets; Play Console forms; closed testing.
+
 ## Findings
 
 ### P0 — release blockers (Play rejects it, or the app is broken in release)
