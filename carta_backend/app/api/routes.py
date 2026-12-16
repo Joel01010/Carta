@@ -1,46 +1,65 @@
 """FastAPI route handlers for the Carta backend API.
 
 Key contract:
+- Every route requires ``Authorization: Bearer <Supabase access token>``;
+  missing / invalid / expired → 401 {"error": "unauthorized"} (see app/api/auth.py).
+- The user id ALWAYS comes from the verified token. Any ``user_id`` in a
+  request body is ignored.
 - POST /api/chat → always returns 200 with {"reply": str, "itinerary": obj|null}
-- NEVER returns 500
-- Missing user_id → 400
+  (never 500; missing message → 400)
+- POST /api/rate → {"success": bool}
+- GET /api/profile → current user's profile (404 if none)
+- GET /api/profile/{user_id} → 403 {"error": "forbidden"} unless it is the caller
+- POST /api/report → stores an AI-content report, {"success": true}
+- DELETE /api/account → deletes all user data + the auth user, {"deleted": true}
 """
 
 from __future__ import annotations
 
 import traceback
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
+from app.api.auth import AuthError, get_current_user_id, revoke_user
 from app.api.schemas import (
+    REPORT_MESSAGE_MAX,
+    REPORT_REASON_MAX,
+    REPORT_TITLE_MAX,
     ChatRequest,
     ChatResponse,
+    DeleteAccountResponse,
     ItineraryResponse,
     ItineraryStopResponse,
     RateRequest,
     RateResponse,
+    ReportRequest,
+    ReportResponse,
     UserProfileResponse,
 )
 from app.graph.graph import carta_graph
-from app.db.queries import get_user_profile, update_user_profile
+from app.db.queries import (
+    create_ai_report,
+    delete_user_account,
+    get_user_profile,
+    update_user_profile,
+)
 from app.utils.logger import get_logger, generate_request_id, hash_message, sanitize_input
 from app.utils.cache import get_cached_response, set_cached_response
-from app.utils.rate_limiter import is_rate_limited
+from app.utils.rate_limiter import (
+    get_client_ip,
+    is_ip_rate_limited,
+    is_rate_limited,
+    is_report_rate_limited,
+)
 
 logger = get_logger(__name__)
 
-router = APIRouter(prefix="/api")
+# Every route on this router requires a verified Supabase access token.
+router = APIRouter(prefix="/api", dependencies=[Depends(get_current_user_id)])
 
-
-def _validate_user_id(user_id: str | None) -> JSONResponse | None:
-    """Return a 400 JSONResponse if user_id is missing or empty, else None."""
-    if not user_id or not user_id.strip():
-        return JSONResponse(
-            status_code=400,
-            content={"error": "user_id required"},
-        )
-    return None
+_RATE_LIMITED_REPLY = "You're sending messages too quickly. Please wait a moment and try again."
 
 
 # --------------------------------------------------------------------------
@@ -48,20 +67,18 @@ def _validate_user_id(user_id: str | None) -> JSONResponse | None:
 # --------------------------------------------------------------------------
 
 @router.post("/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest):
+async def chat(
+    request: ChatRequest,
+    http_request: Request,
+    user_id: str = Depends(get_current_user_id),
+):
     """Handle a user chat message and return an AI-generated itinerary.
 
     Always returns HTTP 200 with {"reply": str, "itinerary": obj|null}.
-    Never returns 500.
+    Never returns 500. ``request.user_id`` is ignored.
     """
     request_id = generate_request_id()
 
-    # Validate user_id
-    error_resp = _validate_user_id(request.user_id)
-    if error_resp:
-        return error_resp
-
-    user_id = request.user_id.strip()
     message = request.message.strip() if request.message else ""
 
     if not message:
@@ -77,13 +94,13 @@ async def chat(request: ChatRequest):
         hash_message(message),
     )
 
-    # Rate limiting
+    # Rate limiting — per client IP first, then per verified user
+    if is_ip_rate_limited(get_client_ip(http_request)):
+        logger.warning("[%s] Rate limited by IP user=%s", request_id, user_id[:8])
+        return ChatResponse(reply=_RATE_LIMITED_REPLY, itinerary=None)
     if is_rate_limited(user_id):
         logger.warning("[%s] Rate limited user=%s", request_id, user_id[:8])
-        return ChatResponse(
-            reply="You're sending messages too quickly. Please wait a moment and try again.",
-            itinerary=None,
-        )
+        return ChatResponse(reply=_RATE_LIMITED_REPLY, itinerary=None)
 
     # Check cache
     cached = get_cached_response(user_id, message)
@@ -178,15 +195,13 @@ async def chat(request: ChatRequest):
 # --------------------------------------------------------------------------
 
 @router.post("/rate", response_model=RateResponse)
-async def rate_stop(request: RateRequest):
-    """Rate a stop as 'liked' or 'skipped' — feeds the profile updater."""
-    # Validate user_id
-    error_resp = _validate_user_id(request.user_id)
-    if error_resp:
-        return error_resp
+async def rate_stop(request: RateRequest, user_id: str = Depends(get_current_user_id)):
+    """Rate a stop as 'liked' or 'skipped' — feeds the profile updater.
 
+    ``request.user_id`` is ignored.
+    """
     try:
-        profile = get_user_profile(request.user_id)
+        profile = get_user_profile(user_id)
         if not profile:
             return JSONResponse(status_code=404, content={"error": "User profile not found."})
 
@@ -194,7 +209,7 @@ async def rate_stop(request: RateRequest):
         event_types: list[str] = list(profile.get("liked_event_types") or [])
 
         update_user_profile(
-            request.user_id,
+            user_id,
             {
                 "preferred_cuisines": cuisines,
                 "liked_event_types": event_types,
@@ -204,7 +219,7 @@ async def rate_stop(request: RateRequest):
             "Recorded rating '%s' for stop %s (user %s)",
             request.rating,
             request.stop_id,
-            request.user_id[:8],
+            user_id[:8],
         )
         return RateResponse(success=True)
 
@@ -214,16 +229,10 @@ async def rate_stop(request: RateRequest):
 
 
 # --------------------------------------------------------------------------
-# GET /api/profile/{user_id}
+# GET /api/profile  and  GET /api/profile/{user_id}
 # --------------------------------------------------------------------------
 
-@router.get("/profile/{user_id}", response_model=UserProfileResponse)
-async def get_profile(user_id: str):
-    """Return the user profile for the given user_id."""
-    error_resp = _validate_user_id(user_id)
-    if error_resp:
-        return error_resp
-
+def _profile_response(user_id: str):
     profile = get_user_profile(user_id)
     if not profile:
         return JSONResponse(status_code=404, content={"error": "User profile not found."})
@@ -239,3 +248,82 @@ async def get_profile(user_id: str):
         home_lat=profile.get("home_lat"),
         home_lng=profile.get("home_lng"),
     )
+
+
+@router.get("/profile", response_model=UserProfileResponse)
+async def get_my_profile(user_id: str = Depends(get_current_user_id)):
+    """Return the profile of the authenticated user."""
+    return _profile_response(user_id)
+
+
+@router.get("/profile/{user_id}", response_model=UserProfileResponse)
+async def get_profile(user_id: str, current_user_id: str = Depends(get_current_user_id)):
+    """Return the profile for ``user_id`` — only allowed for the caller's own id."""
+    if user_id.strip().lower() != current_user_id:
+        raise AuthError(403, "forbidden")
+    return _profile_response(current_user_id)
+
+
+# --------------------------------------------------------------------------
+# POST /api/report
+# --------------------------------------------------------------------------
+
+def _bad_request(error: str) -> JSONResponse:
+    return JSONResponse(status_code=400, content={"error": error})
+
+
+@router.post("/report", response_model=ReportResponse)
+async def report_content(request: ReportRequest, user_id: str = Depends(get_current_user_id)):
+    """Store a user report about AI-generated content (Play AI-content policy)."""
+    reason = (request.reason or "").strip()
+    message_text = request.message_text
+    itinerary_title = request.itinerary_title
+
+    if not reason:
+        return _bad_request("reason required")
+    if len(reason) > REPORT_REASON_MAX:
+        return _bad_request("reason too long")
+    if message_text is not None and len(message_text) > REPORT_MESSAGE_MAX:
+        return _bad_request("message_text too long")
+    if itinerary_title is not None and len(itinerary_title) > REPORT_TITLE_MAX:
+        return _bad_request("itinerary_title too long")
+
+    if is_report_rate_limited(user_id):
+        logger.warning("Report rate limited user=%s", user_id[:8])
+        return JSONResponse(status_code=429, content={"error": "rate_limited"})
+
+    stored = create_ai_report(
+        {
+            "user_id": user_id,
+            "reason": reason,
+            "message_text": message_text,
+            "itinerary_title": itinerary_title,
+        }
+    )
+    if not stored:
+        return JSONResponse(status_code=500, content={"error": "report_failed"})
+
+    return ReportResponse(success=True)
+
+
+# --------------------------------------------------------------------------
+# DELETE /api/account
+# --------------------------------------------------------------------------
+
+@router.delete("/account", response_model=DeleteAccountResponse)
+async def delete_account(user_id: str = Depends(get_current_user_id)):
+    """Delete all of the caller's data and their Supabase auth user.
+
+    ai_reports rows are deleted too (not anonymised): they can contain the
+    user's own chat text, so keeping them would retain personal data.
+    """
+    try:
+        # Several blocking Supabase calls — keep them off the event loop.
+        await run_in_threadpool(delete_user_account, user_id)
+    except Exception as exc:
+        logger.error("Account deletion failed for user %s: %s", user_id[:8], exc)
+        return JSONResponse(status_code=500, content={"error": "delete_failed"})
+
+    # Block the deleted user's still-unexpired tokens on this instance.
+    revoke_user(user_id)
+    return DeleteAccountResponse(deleted=True)

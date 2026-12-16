@@ -11,7 +11,9 @@ from pydantic import BaseModel, Field
 
 class ChatRequest(BaseModel):
     """Request body for the chat endpoint."""
-    user_id: str = Field(default="", description="Supabase auth user ID")
+    # Deprecated: accepted for backward compatibility but ignored — the user
+    # id always comes from the verified bearer token.
+    user_id: str = Field(default="", description="Ignored; user id comes from the auth token")
     message: str = Field(default="", description="User's chat message")
     previous_itinerary: dict | None = None
 
@@ -51,7 +53,9 @@ class ChatResponse(BaseModel):
 
 class RateRequest(BaseModel):
     """Request body for the rate endpoint."""
-    user_id: str = Field(default="", description="Supabase auth user ID")
+    # Deprecated: accepted for backward compatibility but ignored — the user
+    # id always comes from the verified bearer token.
+    user_id: str = Field(default="", description="Ignored; user id comes from the auth token")
     stop_id: str = ""
     rating: str = Field(default="", pattern=r"^(liked|skipped)$")
 
@@ -62,7 +66,7 @@ class RateResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# GET /api/profile/{user_id}
+# GET /api/profile and GET /api/profile/{user_id}
 # ---------------------------------------------------------------------------
 
 class UserProfileResponse(BaseModel):
@@ -76,3 +80,36 @@ class UserProfileResponse(BaseModel):
     max_distance_km: float = 15.0
     home_lat: float | None = None
     home_lng: float | None = None
+
+
+# ---------------------------------------------------------------------------
+# POST /api/report
+# ---------------------------------------------------------------------------
+
+REPORT_REASON_MAX = 500
+REPORT_MESSAGE_MAX = 4000
+REPORT_TITLE_MAX = 300
+
+
+class ReportRequest(BaseModel):
+    """Request body for reporting AI-generated content.
+
+    Length limits are enforced in the route so violations return 400.
+    """
+    reason: str = ""
+    message_text: str | None = None
+    itinerary_title: str | None = None
+
+
+class ReportResponse(BaseModel):
+    """Response body for the report endpoint."""
+    success: bool
+
+
+# ---------------------------------------------------------------------------
+# DELETE /api/account
+# ---------------------------------------------------------------------------
+
+class DeleteAccountResponse(BaseModel):
+    """Response body for the account deletion endpoint."""
+    deleted: bool

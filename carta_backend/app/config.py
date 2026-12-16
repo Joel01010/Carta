@@ -31,6 +31,10 @@ class Settings(BaseSettings):
 
     # --- Supabase extras ---
     supabase_db_url: str = ""
+    # Optional legacy HS256 JWT secret (Dashboard → Project Settings → JWT).
+    # When set, HS256 access tokens are verified locally; otherwise they are
+    # verified via Supabase Auth. Asymmetric tokens use the project JWKS.
+    supabase_jwt_secret: str = ""
 
     # --- PowerSync ---
     powersync_url: str = ""

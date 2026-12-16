@@ -8,7 +8,9 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
+from app.api.auth import AuthError
 from app.api.routes import router
 from app.config import get_settings
 from app.utils.logger import get_logger
@@ -33,6 +35,7 @@ async def lifespan(app: FastAPI):
         ("Ticketmaster", settings.ticketmaster_api_key),
         ("Serper", settings.serper_api_key),
         ("OpenRouteService", settings.openrouteservice_api_key),
+        ("Supabase JWT secret (local HS256 verification)", settings.supabase_jwt_secret),
     ]:
         logger.info("%s: %s", key_name, "configured" if key_val else "NOT SET (disabled)")
 
@@ -56,7 +59,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# --- Routes ---
+# --- Auth errors → {"error": "unauthorized" | "forbidden" | ...} ---
+@app.exception_handler(AuthError)
+async def auth_error_handler(request, exc: AuthError):
+    headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
+    return JSONResponse(status_code=exc.status_code, content={"error": exc.error}, headers=headers)
+
+
+# --- Routes (all /api/* require a Supabase bearer token; /health is public) ---
 app.include_router(router)
 
 

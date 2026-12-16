@@ -186,3 +186,73 @@ def update_booking_status(booking_id: str, status: str) -> dict | None:
     except Exception as exc:
         logger.error("update_booking_status error: %s", exc)
         return None
+
+
+# ---------------------------------------------------------------------------
+# AI content reports
+# ---------------------------------------------------------------------------
+
+def create_ai_report(payload: dict[str, Any]) -> bool:
+    """Insert a row into ai_reports. Returns True on success."""
+    try:
+        sb = get_supabase_client()
+        if sb is None:
+            return False
+        sb.table("ai_reports").insert(payload).execute()
+        logger.info("Stored AI report for user %s", str(payload.get("user_id", ""))[:8])
+        return True
+    except Exception as exc:
+        logger.error("create_ai_report error: %s", exc)
+        return False
+
+
+# ---------------------------------------------------------------------------
+# Account deletion
+# ---------------------------------------------------------------------------
+
+# Max ids per PostgREST "in.(...)" filter to keep request URLs short.
+_IN_CHUNK = 100
+
+
+def delete_user_account(user_id: str) -> None:
+    """Delete every row belonging to ``user_id`` and then the Supabase auth user.
+
+    Unlike the other helpers this RAISES on failure so the caller can report it.
+
+    Children are deleted before parents so the order is safe even if the
+    ON DELETE CASCADE constraints in supabase_migration.sql are missing:
+    booking_status → cached_places / itinerary_stops → itineraries →
+    ai_reports → user_profiles → auth.users.
+    Deleting the auth user last means a partial failure can be retried with
+    the same (still valid) token.
+    """
+    sb = get_supabase_client()
+    if sb is None:
+        raise RuntimeError("Supabase client unavailable")
+
+    itineraries = sb.table("itineraries").select("id").eq("user_id", user_id).execute()
+    itinerary_ids = [row["id"] for row in (itineraries.data or []) if row.get("id")]
+
+    sb.table("booking_status").delete().eq("user_id", user_id).execute()
+
+    for i in range(0, len(itinerary_ids), _IN_CHUNK):
+        chunk = itinerary_ids[i:i + _IN_CHUNK]
+        sb.table("cached_places").delete().in_("itinerary_id", chunk).execute()
+        sb.table("itinerary_stops").delete().in_("itinerary_id", chunk).execute()
+
+    sb.table("itineraries").delete().eq("user_id", user_id).execute()
+    sb.table("ai_reports").delete().eq("user_id", user_id).execute()
+    sb.table("user_profiles").delete().eq("user_id", user_id).execute()
+
+    try:
+        sb.auth.admin.delete_user(user_id)
+    except Exception as exc:
+        # Already gone (e.g. a retried request) counts as success.
+        if getattr(exc, "status", None) == 404:
+            logger.info("Auth user %s already deleted", user_id[:8])
+        else:
+            raise
+
+    logger.info(
+        "Deleted account %s (%d itineraries)", user_id[:8], len(itinerary_ids)
+    )

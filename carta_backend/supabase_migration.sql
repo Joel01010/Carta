@@ -111,31 +111,59 @@ CREATE POLICY "Users can insert own profile"
 -- itineraries
 CREATE POLICY "Users can view own itineraries"
     ON itineraries FOR SELECT USING (user_id = auth.uid());
-CREATE POLICY "Service role can insert itineraries"
-    ON itineraries FOR INSERT WITH CHECK (true);
+-- The backend uses the service role, which bypasses RLS; client inserts must be the user's own.
+CREATE POLICY "Users can insert own itineraries"
+    ON itineraries FOR INSERT WITH CHECK (user_id = auth.uid());
 
 -- itinerary_stops (access through parent itinerary ownership)
 CREATE POLICY "Users can view own stops"
     ON itinerary_stops FOR SELECT
     USING (itinerary_id IN (SELECT id FROM itineraries WHERE user_id = auth.uid()));
-CREATE POLICY "Service role can insert stops"
-    ON itinerary_stops FOR INSERT WITH CHECK (true);
+CREATE POLICY "Users can insert own stops"
+    ON itinerary_stops FOR INSERT
+    WITH CHECK (itinerary_id IN (SELECT id FROM itineraries WHERE user_id = auth.uid()));
 
 -- cached_places (access through parent itinerary ownership)
 CREATE POLICY "Users can view own cached places"
     ON cached_places FOR SELECT
     USING (itinerary_id IN (SELECT id FROM itineraries WHERE user_id = auth.uid()));
-CREATE POLICY "Service role can insert cached places"
-    ON cached_places FOR INSERT WITH CHECK (true);
+-- cached_places is written only by the backend (service role): no client insert policy.
 
 -- booking_status
 CREATE POLICY "Users can view own bookings"
     ON booking_status FOR SELECT USING (user_id = auth.uid());
 CREATE POLICY "Users can update own bookings"
     ON booking_status FOR UPDATE USING (user_id = auth.uid());
-CREATE POLICY "Service role can insert bookings"
-    ON booking_status FOR INSERT WITH CHECK (true);
+CREATE POLICY "Users can insert own bookings"
+    ON booking_status FOR INSERT
+    WITH CHECK (
+        user_id = auth.uid()
+        AND itinerary_stop_id IN (
+            SELECT s.id FROM itinerary_stops s
+            JOIN itineraries i ON i.id = s.itinerary_id
+            WHERE i.user_id = auth.uid()
+        )
+    );
+
+-- -------------------------------------------------------------------------
+-- 4. AI content reports (Google Play AI-generated content policy)
+--    Idempotent: safe to run on an existing database.
+--    Written only by the backend (service role). RLS is enabled with NO
+--    policies, so anon/authenticated clients can neither read nor write.
+--    Rows are deleted with the user (DELETE /api/account + ON DELETE CASCADE).
+-- -------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS ai_reports (
+    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id          UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    reason           TEXT NOT NULL CHECK (char_length(reason) BETWEEN 1 AND 500),
+    message_text     TEXT CHECK (message_text IS NULL OR char_length(message_text) <= 4000),
+    itinerary_title  TEXT CHECK (itinerary_title IS NULL OR char_length(itinerary_title) <= 300),
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_ai_reports_user ON ai_reports(user_id);
+CREATE INDEX IF NOT EXISTS idx_ai_reports_created ON ai_reports(created_at);
+ALTER TABLE ai_reports ENABLE ROW LEVEL SECURITY;
 
 -- =========================================================================
--- Done! All 5 tables created with indexes and RLS.
+-- Done! All 6 tables created with indexes and RLS.
 -- =========================================================================
