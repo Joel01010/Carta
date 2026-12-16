@@ -33,7 +33,7 @@ Third parties that receive personal data: **Supabase** (auth + DB), **PowerSync*
 | Is all of the user data collected by your app encrypted in transit? | **Yes**, provided the release `BACKEND_URL` is `https://` (Supabase, PowerSync, Gemini and OSM tiles are all HTTPS). Don't answer Yes while the backend runs on plain HTTP |
 | Which account creation methods does your app support? | **Username and password** (email + password) **and** guest/anonymous accounts. Select "Username, password and other authentication" or the closest option. Not OAuth |
 | Do you provide a way for users to request that their data is deleted? | **Yes**: in-app *Settings → Delete account* (`DELETE /api/account`), plus the web page. **[REVIEW]** At the time of writing the backend endpoint and `account_service.dart` exist, but no Settings screen was found in `lib/`. Make sure the in-app path matches the wording on the deletion page |
-| Account deletion URL | `[ACCOUNT DELETION URL]` (published `docs/legal/account-deletion.html`) |
+| Account deletion URL | `https://joel01010.github.io/Carta/legal/account-deletion.html` (published `docs/legal/account-deletion.html`) |
 | Does your app allow users to create an account? / delete data without deleting account? | Account: yes. Partial deletion without deleting the account: **No** (answer "No" unless you add it) |
 | Committed to Play Families Policy? | **No** (app is 18+) |
 | Independent security review (MASA)? | **No** |
@@ -105,7 +105,7 @@ Financial info, health and fitness, messages (unless you choose that option abov
 - **Target audience and content:** select **18 and over** only. **[REVIEW]** This matches the privacy policy's 18+ statement and avoids the DPDP Act's parental-consent requirements for under-18s. If you pick younger age groups, the Families policy applies.
 - **Ads:** **No, the app does not contain ads.**
 - **News app:** No. **Government app:** No. **Financial features:** None. **Health app:** No.
-- **Privacy policy URL:** `[PRIVACY POLICY URL]`.
+- **Privacy policy URL:** `https://joel01010.github.io/Carta/legal/privacy-policy.html`.
 - **AI-generated content policy:** in-app "Report" on AI replies/itineraries (`POST /api/report` → `ai_reports`). Mention it in the reviewer notes below.
 
 ---
@@ -131,4 +131,4 @@ Optionally add a second set with a pre-created email account: `[TEST ACCOUNT EMA
 
 ## Placeholders to fill
 
-`[ACCOUNT DELETION URL]`, `[PRIVACY POLICY URL]`, and optionally `[TEST ACCOUNT EMAIL]` / `[TEST ACCOUNT PASSWORD]`.
+`https://joel01010.github.io/Carta/legal/account-deletion.html`, `https://joel01010.github.io/Carta/legal/privacy-policy.html`, and optionally `[TEST ACCOUNT EMAIL]` / `[TEST ACCOUNT PASSWORD]`.

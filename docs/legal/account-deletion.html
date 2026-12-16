@@ -1,8 +1,3 @@
-<!-- Draft — not legal advice; review before publishing. -->
-<!--
-  Fill in every [PLACEHOLDER] and resolve every [REVIEW] note before publishing.
-  Remove the [REVIEW] markers (and this comment) from the published version.
--->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -69,7 +64,7 @@
   <header>
     <div class="app">Carta</div>
     <h1>Delete your Carta account</h1>
-    <p class="meta">App: <strong>Carta</strong> (AI evening planner) &middot; Developer: <strong>[DEVELOPER NAME]</strong> &middot; Last updated: [EFFECTIVE DATE]</p>
+    <p class="meta">App: <strong>Carta</strong> (AI evening planner) &middot; Developer: <strong>Carta</strong> &middot; Last updated: 16 December 2026</p>
   </header>
 
   <p>
@@ -89,22 +84,21 @@
   <h2>Option 2: request deletion without the app</h2>
   <p>If you no longer have the app installed or can&rsquo;t sign in:</p>
   <ol>
-    <li>Send an email to <a href="mailto:[CONTACT EMAIL]?subject=Delete%20my%20Carta%20account">[CONTACT EMAIL]</a>
+    <li>Send an email to <a href="mailto:joel010.alfred@gmail.com?subject=Delete%20my%20Carta%20account">joel010.alfred@gmail.com</a>
       <strong>from the email address you used to sign up</strong>.</li>
     <li>Use the subject line <code>Delete my Carta account</code>.</li>
     <li>We may reply to confirm the request comes from the account owner before we delete anything.</li>
   </ol>
   <p>
-    <a class="button" href="mailto:[CONTACT EMAIL]?subject=Delete%20my%20Carta%20account">Email a deletion request</a>
+    <a class="button" href="mailto:joel010.alfred@gmail.com?subject=Delete%20my%20Carta%20account">Email a deletion request</a>
   </p>
   <p>
-    We will complete your request within [N] days of confirming it and email you when it&rsquo;s done.
-    <span class="review">[REVIEW: e.g. 30 days]</span>
+    We will complete your request within 30 days of confirming it and email you when it&rsquo;s done.
   </p>
   <div class="callout">
     <strong>Guest accounts</strong> have no email address, so we can&rsquo;t identify them from an email request.
-    Delete a guest account in the app (Option 1) before uninstalling. A guest account you can no longer access
-    is deleted automatically after [N] days of inactivity. <span class="review">[REVIEW]</span>
+    Delete a guest account in the app (Option 1) before uninstalling. Guest accounts are not currently deleted automatically, so please delete
+    your guest data from Settings before you uninstall.
   </div>
 
   <h2>What gets deleted</h2>
@@ -117,6 +111,7 @@
         <tr><td>Saved itineraries, their stops and venue details</td><td><strong>Deleted</strong></td></tr>
         <tr><td>Ratings and the preferences learned from them</td><td><strong>Deleted</strong></td></tr>
         <tr><td>Booking status records</td><td><strong>Deleted</strong></td></tr>
+        <tr><td>AI content reports you submitted (reason, reported text, plan title)</td><td><strong>Deleted</strong></td></tr>
         <tr><td>Copy stored on your device for offline use</td><td>Deleted when you sign out or uninstall the app</td></tr>
       </tbody>
     </table>
@@ -128,19 +123,14 @@
       <thead><tr><th>Data</th><th>Why</th><th>How long</th></tr></thead>
       <tbody>
         <tr>
-          <td>AI content reports you submitted (reason, reported text, plan title)</td>
-          <td>Safety: to investigate and prevent harmful AI output. Kept in anonymised form, unlinked from your account.</td>
-          <td>Up to [N] days <span class="review">[REVIEW: the current backend deletes ai_reports together with the account (DELETE /api/account + ON DELETE CASCADE). Keep this retention text only if you change the code to anonymise and keep reports; otherwise list reports as deleted]</span></td>
-        </tr>
-        <tr>
           <td>Server logs (contain a shortened user ID and hashed messages, never message text)</td>
           <td>Security and troubleshooting</td>
-          <td>Rotated within [N] days <span class="review">[REVIEW]</span></td>
+          <td>Kept by our hosting provider for up to 30 days</td>
         </tr>
         <tr>
           <td>Encrypted database backups held by our providers</td>
           <td>Disaster recovery</td>
-          <td>Overwritten within [N] days <span class="review">[REVIEW]</span></td>
+          <td>Overwritten within 30 days</td>
         </tr>
         <tr>
           <td>Data we must keep by law</td>
@@ -152,14 +142,14 @@
   </div>
   <p>
     Chat messages are not stored as a chat history; a message may be held in server memory for up to 5 minutes while
-    your plan is generated. See the <a href="privacy-policy.html">Privacy Policy</a> ([PRIVACY POLICY URL]) for full details.
+    your plan is generated. See the <a href="privacy-policy.html">Privacy Policy</a> (https://joel01010.github.io/Carta/legal/privacy-policy.html) for full details.
   </p>
 
   <h2>Questions</h2>
-  <p>Contact [DEVELOPER NAME] at <a href="mailto:[CONTACT EMAIL]">[CONTACT EMAIL]</a>.</p>
+  <p>Contact Carta at <a href="mailto:joel010.alfred@gmail.com">joel010.alfred@gmail.com</a>.</p>
 
   <footer>
-    &copy; [YEAR] [DEVELOPER NAME]. &middot; <a href="privacy-policy.html">Privacy Policy</a>
+    &copy; 2026 Carta. &middot; <a href="privacy-policy.html">Privacy Policy</a>
   </footer>
 </main>
 </body>

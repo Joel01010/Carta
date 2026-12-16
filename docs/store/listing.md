@@ -60,7 +60,7 @@ GOOD TO KNOW
 - Plans are AI-generated suggestions. Event times, prices and availability can change, so check with the venue before you go.
 - Carta is built for cities in India and shows prices in rupees.
 
-Questions or feedback? Write to us at [CONTACT EMAIL].
+Questions or feedback? Write to us at joel010.alfred@gmail.com.
 ```
 
 ## Category and tags
@@ -71,7 +71,7 @@ Questions or feedback? Write to us at [CONTACT EMAIL].
 
 ## Contact details
 
-- Email (required): `[CONTACT EMAIL]`
+- Email (required): `joel010.alfred@gmail.com`
 - Website (optional): link to the published privacy policy host if you have no site.
 - Privacy policy URL (required): the published page from `docs/legal/` (same as `PRIVACY_POLICY_URL` in the app's `assets/.env`).
 

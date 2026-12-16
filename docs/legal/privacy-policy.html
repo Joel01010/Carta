@@ -1,8 +1,3 @@
-<!-- Draft — not legal advice; review before publishing. -->
-<!--
-  Fill in every [PLACEHOLDER] and resolve every [REVIEW] note before publishing.
-  Remove the [REVIEW] markers (and this comment) from the published version.
--->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -66,11 +61,11 @@
   <header>
     <div class="app">Carta</div>
     <h1>Privacy Policy</h1>
-    <p class="meta">Effective date: [EFFECTIVE DATE] &middot; Last updated: [EFFECTIVE DATE]</p>
+    <p class="meta">Effective date: 16 December 2026 &middot; Last updated: 16 December 2026</p>
   </header>
 
   <p>
-    This Privacy Policy explains how <strong>[DEVELOPER NAME]</strong> (&ldquo;we&rdquo;, &ldquo;us&rdquo;)
+    This Privacy Policy explains how <strong>Carta</strong> (&ldquo;we&rdquo;, &ldquo;us&rdquo;)
     collects, uses, shares and protects information when you use <strong>Carta</strong>, an AI-powered
     evening planner for Indian cities (the &ldquo;App&rdquo;), and the Carta backend service that powers it.
   </p>
@@ -111,7 +106,7 @@
     <li><strong>Home location (optional).</strong> Our database has optional fields for an approximate home
       latitude/longitude. The current version of the App does not ask for or collect your device location and does not
       request the location permission. If a future version lets you set a home location, it will be optional and used
-      only to find nearby places. <span class="review">[REVIEW]</span></li>
+      only to find nearby places.</li>
     <li><strong>Chat messages.</strong> The text you type to Carta (for example &ldquo;Plan Saturday evening, budget
       &#8377;1500, I love biryani&rdquo;), and, when you ask for changes, the previous plan it refers to. Please don&rsquo;t
       include sensitive personal information in your messages.</li>
@@ -142,7 +137,6 @@
   <p>
     We do not collect your contacts, photos, files, microphone audio, precise device location, advertising ID, or
     payment information. The App contains no ads and no third-party analytics or advertising SDKs.
-    <span class="review">[REVIEW: update this list if you add crash reporting (e.g. Sentry/Crashlytics) or analytics]</span>
   </p>
 
   <h2 id="use">2. How we use information</h2>
@@ -189,8 +183,7 @@
         <tr>
           <td><a href="https://policies.google.com/privacy" rel="noopener">Google (Gemini API)</a></td>
           <td>AI model that understands your request and writes your plan</td>
-          <td>Your chat message, previous plan (if any), and preferences (city, cuisines, event types, budget). No email or name is sent.
-            <span class="review">[REVIEW: use a paid Gemini API tier — on the free tier Google may use prompts and responses to improve its products]</span></td>
+          <td>Your chat message, previous plan (if any), and preferences (city, cuisines, event types, budget). No email or name is sent. Depending on the Gemini API service tier, Google may use this content to improve its products.</td>
         </tr>
         <tr>
           <td>[HOSTING PROVIDER, e.g. Railway]</td>
@@ -222,8 +215,7 @@
   </div>
   <p>
     Some of these providers store or process data outside India (for example in the United States or the EU).
-    Where data is transferred abroad, we rely on the providers&rsquo; contractual and security commitments.
-    <span class="review">[REVIEW: confirm your Supabase project region and any transfer restrictions notified under the DPDP Act]</span>
+    Where data is transferred abroad, we rely on the providers&rsquo; contractual and security commitments. Our database is hosted by Supabase in Mumbai, India (ap-south-1).
   </p>
   <p>
     We may also disclose information if required by law, to protect the rights, safety or property of our users or
@@ -233,11 +225,11 @@
   <h2 id="retention">5. Retention</h2>
   <ul>
     <li><strong>Account, profile, itineraries, stops, booking status:</strong> kept while your account exists and deleted when you delete your account.</li>
-    <li><strong>Guest accounts:</strong> kept like other accounts until deleted. If you uninstall the App without deleting a guest account you cannot sign back into it; inactive guest accounts may be deleted after [N] days. <span class="review">[REVIEW]</span></li>
+    <li><strong>Guest accounts:</strong> kept like other accounts until deleted. If you uninstall the App without deleting a guest account you cannot sign back into it; inactive guest accounts are not currently deleted automatically, so delete your guest data from Settings before uninstalling.</li>
     <li><strong>Chat messages:</strong> not stored in our database as a chat history. A message and its reply may be held in server memory for up to 5 minutes to avoid duplicate processing. The resulting plan is saved as an itinerary (above).</li>
-    <li><strong>AI content reports:</strong> may be kept in anonymised form (unlinked from your account) for up to [N] days after account deletion for safety purposes. <span class="review">[REVIEW: the current backend deletes ai_reports together with the account (DELETE /api/account + ON DELETE CASCADE). Keep this retention text only if you change the code to anonymise and keep reports; otherwise list reports as deleted]</span></li>
-    <li><strong>Server logs:</strong> rotated and deleted within [N] days. <span class="review">[REVIEW]</span></li>
-    <li><strong>Backups:</strong> deleted data may persist in our providers&rsquo; encrypted backups for a limited period (typically up to [N] days) until they are overwritten. <span class="review">[REVIEW]</span></li>
+    <li><strong>AI content reports:</strong> kept while your account exists, so we can investigate harmful AI output, and deleted when you delete your account.</li>
+    <li><strong>Server logs:</strong> kept by our hosting provider for up to 30 days, then deleted.</li>
+    <li><strong>Backups:</strong> deleted data may persist in our providers&rsquo; encrypted backups for a limited period (up to 30 days) until they are overwritten.</li>
   </ul>
 
   <h2 id="deletion">6. Deleting your account</h2>
@@ -245,7 +237,7 @@
   <ul>
     <li><strong>In the App:</strong> open <em>Settings &rarr; Delete account</em> and confirm.</li>
     <li><strong>Without the App:</strong> follow the instructions on our
-      <a href="account-deletion.html">account deletion page</a> ([ACCOUNT DELETION URL]).</li>
+      <a href="account-deletion.html">account deletion page</a> (https://joel01010.github.io/Carta/legal/account-deletion.html).</li>
   </ul>
   <p>Deletion removes your sign-in account, profile, itineraries, stops and booking status. Uninstalling the App only removes the copy on your device.</p>
 
@@ -264,8 +256,7 @@
     Carta is intended for users who are <strong>18 years of age or older</strong>. It is not directed to children, and
     we do not knowingly collect personal data from anyone under 18 (or under 13 anywhere). Under India&rsquo;s Digital
     Personal Data Protection Act, 2023, processing a child&rsquo;s data requires verifiable parental consent, which the App
-    does not collect. If you believe a child has given us personal data, contact us at [CONTACT EMAIL] and we will delete it.
-    <span class="review">[REVIEW: confirm the 18+ age requirement and set the matching target audience in Play Console]</span>
+    does not collect. If you believe a child has given us personal data, contact us at joel010.alfred@gmail.com and we will delete it.
   </p>
 
   <h2 id="rights">9. Your rights</h2>
@@ -280,10 +271,10 @@
   </ul>
   <h3>India &mdash; Digital Personal Data Protection Act, 2023 (DPDP Act)</h3>
   <p>
-    For users in India, [DEVELOPER NAME] is the <em>Data Fiduciary</em> for your personal data. We process your data on
+    For users in India, Carta is the <em>Data Fiduciary</em> for your personal data. We process your data on
     the basis of the consent you give when you create an account and use the App, for the purposes described above.
     To exercise any right, or to raise a grievance, contact our grievance contact below. We will respond within the
-    period required by law [REVIEW: e.g. within 90 days or any shorter period prescribed by the DPDP Rules]. If you are not satisfied
+    period required by law, and in any case within 90 days. If you are not satisfied
     with our response, you may complain to the Data Protection Board of India.
   </p>
   <p>
@@ -300,14 +291,13 @@
 
   <h2 id="contact">11. Contact us</h2>
   <p>
-    <strong>[DEVELOPER NAME]</strong><br>
-    [POSTAL ADDRESS] <span class="review">[REVIEW: optional for individuals; required for some account types]</span><br>
-    Email: <a href="mailto:[CONTACT EMAIL]">[CONTACT EMAIL]</a><br>
-    Grievance contact (DPDP Act): [GRIEVANCE OFFICER NAME / ROLE], <a href="mailto:[CONTACT EMAIL]">[CONTACT EMAIL]</a>
+    <strong>Carta</strong><br>
+        Email: <a href="mailto:joel010.alfred@gmail.com">joel010.alfred@gmail.com</a><br>
+    Grievance contact (DPDP Act): Carta (developer), <a href="mailto:joel010.alfred@gmail.com">joel010.alfred@gmail.com</a>
   </p>
 
   <footer>
-    &copy; [YEAR] [DEVELOPER NAME]. &middot; <a href="account-deletion.html">Delete your Carta account</a>
+    &copy; 2026 Carta. &middot; <a href="account-deletion.html">Delete your Carta account</a>
   </footer>
 </main>
 </body>
