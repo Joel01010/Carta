@@ -1,3 +1,6 @@
+# Install: mkdir -p .github/workflows && git mv tools/ci/ci.yml .github/workflows/ci.yml
+# (GitHub only runs workflows from .github/workflows/; pushing it needs the "workflow" token scope.)
+
 name: CI
 
 # Runs the backend tests, the Flutter checks, and an Android release build.
