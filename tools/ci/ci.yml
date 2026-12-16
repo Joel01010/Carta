@@ -1,0 +1,114 @@
+name: CI
+
+# Runs the backend tests, the Flutter checks, and an Android release build.
+# With the signing secrets set (see "Signed Play bundle" below), it also
+# produces the signed app bundle (.aab) to upload to Google Play.
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: carta_backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: carta_backend/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Tests (offline, dummy config)
+        env:
+          GOOGLE_API_KEY: dummy
+          SUPABASE_URL: https://example.supabase.co
+          SUPABASE_KEY: dummy
+        run: python -m pytest tests/ -q
+
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: UI/event-planner-master/mosaic
+    env:
+      HAS_SIGNING_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      HAS_APP_ENV: ${{ secrets.APP_ENV != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # assets/.env is git-ignored and bundled into the app. The APP_ENV secret
+      # holds its full production contents; without it the example is used,
+      # which is enough to check that the app builds.
+      - name: Write assets/.env
+        env:
+          APP_ENV: ${{ secrets.APP_ENV }}
+        run: |
+          if [ "$HAS_APP_ENV" = "true" ]; then
+            printf '%s\n' "$APP_ENV" > assets/.env
+          else
+            cp assets/.env.example assets/.env
+          fi
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+      # Checks the release configuration (R8, resources, target SDK) on every push.
+      # Without the signing key this APK is debug-signed and NOT publishable.
+      - name: Release APK (build check)
+        if: env.HAS_SIGNING_KEY != 'true'
+        run: flutter build apk --release
+
+      # Signed Play bundle. Repository secrets needed:
+      #   ANDROID_KEYSTORE_BASE64  base64 of your upload .jks  (base64 -w0 upload.jks)
+      #   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_PASSWORD, ANDROID_KEY_ALIAS
+      #   APP_ENV                  full contents of assets/.env for production
+      - name: Signed app bundle
+        if: env.HAS_SIGNING_KEY == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ "$HAS_APP_ENV" != "true" ]; then
+            echo "::error::Set the APP_ENV secret (production assets/.env) before building a Play bundle."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/upload.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyPassword=$KEY_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+          } > android/key.properties
+          flutter build appbundle --release
+          rm -f android/key.properties "$RUNNER_TEMP/upload.jks"
+
+      - name: Upload app bundle
+        if: env.HAS_SIGNING_KEY == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: carta-release-aab
+          path: |
+            UI/event-planner-master/mosaic/build/app/outputs/bundle/release/app-release.aab
+            UI/event-planner-master/mosaic/build/app/outputs/mapping/release/mapping.txt
+          retention-days: 14
