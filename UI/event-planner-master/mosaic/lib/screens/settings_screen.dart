@@ -37,6 +37,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _signOut() async {
+    if (_account.isGuest) {
+      // A guest session can't be signed back into: warn before losing it.
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (_) => const GuestSignOutDialog(),
+      );
+      if (confirmed != true || !mounted) return;
+    }
     setState(() => _busy = true);
     await _account.signOut();
     if (!mounted) return;
@@ -88,7 +96,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               fontSize: 18,
             )),
       ),
-      body: AbsorbPointer(
+      body: PopScope(
+        canPop: !_busy,
+        child: AbsorbPointer(
         absorbing: _busy,
         child: Stack(children: [
           ListView(
@@ -152,6 +162,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
         ]),
       ),
+      ),
+    );
+  }
+}
+
+/// Warns a guest that signing out loses access to their guest data.
+/// Pops `true` to sign out anyway.
+class GuestSignOutDialog extends StatelessWidget {
+  const GuestSignOutDialog({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: AppColors.surfaceBorder),
+      ),
+      title: Text('Sign out of guest mode?',
+          style: GoogleFonts.outfit(
+              color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.w700)),
+      content: SingleChildScrollView(
+        child: Text(
+          "Guest sessions can't be signed back into. You'll lose access to the "
+          'plans and preferences saved in this guest session.',
+          style: GoogleFonts.outfit(color: AppColors.textSecondary, fontSize: 13, height: 1.5),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text('Cancel', style: GoogleFonts.outfit(color: AppColors.textSecondary)),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text('Sign out',
+              style: GoogleFonts.outfit(
+                  color: AppColors.statusCancelled, fontWeight: FontWeight.w700)),
+        ),
+      ],
     );
   }
 }

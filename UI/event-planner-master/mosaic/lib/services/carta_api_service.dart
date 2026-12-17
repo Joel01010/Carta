@@ -6,14 +6,30 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/app_config.dart';
 import '../models/chat_response.dart';
 
+/// Broad category of a [CartaApiException], so screens can react differently
+/// (e.g. send the user back to login on [auth], suggest checking the
+/// connection on [network]).
+enum CartaApiErrorKind { network, timeout, auth, server, debounced, config, parse }
+
 /// Exception thrown when a Carta backend call fails.
 class CartaApiException implements Exception {
   final String message;
   final int? statusCode;
-  const CartaApiException(this.message, {this.statusCode});
+  final CartaApiErrorKind kind;
+  const CartaApiException(
+    this.message, {
+    this.statusCode,
+    CartaApiErrorKind? kind,
+  }) : kind = kind ??
+            (statusCode == 401 ? CartaApiErrorKind.auth : CartaApiErrorKind.server);
 
   /// True when the user's session is no longer valid and they must sign in again.
-  bool get isAuthError => statusCode == 401;
+  bool get isAuthError => kind == CartaApiErrorKind.auth;
+
+  /// True when the device could not reach the backend at all (offline, DNS,
+  /// TLS) or the request timed out.
+  bool get isConnectivityError =>
+      kind == CartaApiErrorKind.network || kind == CartaApiErrorKind.timeout;
 
   @override
   String toString() => 'CartaApiException: $message';
@@ -45,6 +61,11 @@ class CartaApiService {
   static final CartaApiService instance = CartaApiService();
 
   static const sessionExpiredMessage = 'Please sign in again.';
+  static const offlineMessage =
+      'Carta needs an internet connection to create new plans. '
+      'Check your connection and try again.';
+  static const timeoutMessage =
+      'Carta is taking too long to respond. Please try again.';
 
   final http.Client _client;
   final String Function() _baseUrl;
@@ -68,6 +89,11 @@ class CartaApiService {
     try {
       final res = await Supabase.instance.client.auth.refreshSession();
       return res.session?.accessToken;
+    } on AuthRetryableFetchException catch (e) {
+      // Offline: the session may still be valid, so don't ask the user to
+      // sign in again — report a connectivity problem instead.
+      debugPrint('CartaApiService: session refresh failed (network): $e');
+      throw const CartaApiException(offlineMessage, kind: CartaApiErrorKind.network);
     } catch (e) {
       debugPrint('CartaApiService: session refresh failed: $e');
       return null;
@@ -87,7 +113,8 @@ class CartaApiService {
     if (configError != null) {
       debugPrint('CartaApiService: backend misconfigured: $configError');
       throw const CartaApiException(
-          'Carta is not configured correctly. Please update the app.');
+          'Carta is not configured correctly. Please update the app.',
+          kind: CartaApiErrorKind.config);
     }
     final uri = Uri.parse('${_baseUrl()}$path');
 
@@ -129,42 +156,73 @@ class CartaApiService {
       }
       debugPrint('$method $path → ${resp.statusCode} (${resp.body.length} bytes)');
       return resp;
+    } on CartaApiException {
+      rethrow;
     } on TimeoutException {
-      throw const CartaApiException('Request timed out. Please try again.');
+      throw const CartaApiException(timeoutMessage, kind: CartaApiErrorKind.timeout);
     } on http.ClientException catch (e) {
       debugPrint('CartaApiService network error: ${e.message}');
-      throw const CartaApiException("Can't reach Carta. Check your connection.");
+      throw const CartaApiException(offlineMessage, kind: CartaApiErrorKind.network);
+    } on Exception catch (e) {
+      // SocketException / HandshakeException etc. that the client didn't wrap.
+      debugPrint('CartaApiService network error: $e');
+      throw const CartaApiException(offlineMessage, kind: CartaApiErrorKind.network);
     }
   }
 
+  /// Maps an error response to a user-facing message. The backend returns
+  /// `{"error": "<code>"}`; FastAPI itself returns `{"detail": ...}`. Raw
+  /// error codes are never shown to the user.
   CartaApiException _errorFrom(http.Response resp) {
-    String? detail;
+    String? code;
     try {
       final decoded = jsonDecode(resp.body);
-      if (decoded is Map && decoded['detail'] is String) {
-        detail = decoded['detail'] as String;
+      if (decoded is Map) {
+        final value = decoded['error'] ?? decoded['detail'];
+        if (value is String) code = value;
       }
     } catch (_) {
       // Non-JSON error body — fall through to the generic message.
     }
-    return CartaApiException(
-      detail ?? 'Server error (${resp.statusCode}). Please try again.',
-      statusCode: resp.statusCode,
-    );
+    debugPrint('CartaApiService error ${resp.statusCode}: ${code ?? resp.body}');
+    final String message;
+    switch (resp.statusCode) {
+      case 400:
+      case 422:
+        message = code == 'message required'
+            ? 'Please type a message first.'
+            : "Carta couldn't understand that request. Please try again.";
+      case 403:
+        message = "You don't have access to that.";
+      case 404:
+        message = "Carta couldn't find that. Please try again.";
+      case 429:
+        message = "You're doing that too often. Please wait a moment and try again.";
+      default:
+        message = 'Carta is having trouble right now (error ${resp.statusCode}). '
+            'Please try again later.';
+    }
+    return CartaApiException(message, statusCode: resp.statusCode);
   }
 
   // ── Endpoints ─────────────────────────────────────────────────────────────
 
   /// POST /api/chat — 60s timeout (LangGraph pipeline is slow).
+  ///
+  /// [previousItinerary] lets the backend modify the current plan.
+  /// [regenerate] asks for a fresh, different plan (bypassing any cached
+  /// reply); it is only sent when true, so older backends simply ignore it.
   Future<ChatResponse> sendChat({
     required String message,
     Map<String, dynamic>? previousItinerary,
+    bool regenerate = false,
   }) async {
     // Debounce: reject if called within 300ms of last send
     final now = DateTime.now();
     if (_lastSendTime != null &&
         now.difference(_lastSendTime!).inMilliseconds < _debounceMs) {
-      throw const CartaApiException('Please wait a moment before sending again.');
+      throw const CartaApiException('Please wait a moment before sending again.',
+          kind: CartaApiErrorKind.debounced);
     }
     _lastSendTime = now;
 
@@ -174,6 +232,7 @@ class CartaApiService {
       body: {
         'message': message,
         if (previousItinerary != null) 'previous_itinerary': previousItinerary,
+        if (regenerate) 'regenerate': true,
       },
       timeout: const Duration(seconds: 60),
     );
@@ -184,7 +243,8 @@ class CartaApiService {
       return ChatResponse.fromJson(json);
     } catch (e) {
       debugPrint('ChatResponse parse error: $e');
-      throw const CartaApiException('Received a response but couldn\'t read it.');
+      throw const CartaApiException('Received a response but couldn\'t read it.',
+          kind: CartaApiErrorKind.parse);
     }
   }
 

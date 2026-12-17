@@ -13,6 +13,7 @@ import 'screens/plan_screen.dart';
 import 'screens/wallet_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/login_screen.dart';
+import 'services/account_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -73,12 +74,82 @@ class CartaApp extends StatelessWidget {
   }
 }
 
+/// Where the auth gate should send the user.
+enum AuthStep { login, onboarding, main, offline }
+
+/// Decides login vs onboarding vs main.
+///
+/// The profile row in `user_profiles` is the source of truth for "onboarding
+/// done". When it can't be fetched (offline, Supabase down) we fall back to
+/// the PowerSync local copy and to the `carta_onboarded` flag stored in the
+/// user's auth metadata (persisted with the session, so it survives restarts
+/// without a network). A transient failure never sends a signed-in user back
+/// to the login screen — that would make guests lose their account.
+///
+/// Pure and injectable so it can be unit tested.
+Future<AuthStep> decideAuthStep({
+  required String? userId,
+  required Future<bool> Function(String userId) remoteHasProfile,
+  required Future<bool> Function(String userId) localHasProfile,
+  required bool metadataOnboarded,
+}) async {
+  if (userId == null) return AuthStep.login;
+  try {
+    final hasProfile = await remoteHasProfile(userId);
+    return hasProfile ? AuthStep.main : AuthStep.onboarding;
+  } catch (e) {
+    debugPrint('Profile check failed, using offline fallbacks: $e');
+  }
+  if (metadataOnboarded) return AuthStep.main;
+  try {
+    if (await localHasProfile(userId)) return AuthStep.main;
+  } catch (e) {
+    debugPrint('Local profile check failed: $e');
+  }
+  return AuthStep.offline;
+}
+
+String? _safeCurrentUserId() {
+  try {
+    return currentUserId;
+  } catch (_) {
+    return null; // Supabase not initialised (e.g. missing .env)
+  }
+}
+
+bool _metadataOnboarded() {
+  try {
+    return supabase.auth.currentUser?.userMetadata?[AppConfig.onboardedMetadataKey] == true;
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<bool> _remoteHasProfile(String userId) async {
+  final profile = await supabase
+      .from('user_profiles')
+      .select('id')
+      .eq('user_id', userId)
+      .maybeSingle()
+      .timeout(const Duration(seconds: 10));
+  return profile != null;
+}
+
+Future<bool> _localHasProfile(String userId) async {
+  if (!isPowerSyncReady) return false;
+  final row = await powersyncDatabase.getOptional(
+      'SELECT id FROM user_profiles WHERE user_id = ? LIMIT 1', [userId]);
+  return row != null;
+}
+
 /// Auth gate — routes user through login → onboarding → main shell.
 ///
 /// Flow:
 ///   1. No Supabase session → LoginScreen
 ///   2. Session exists but no profile → OnboardingScreen
 ///   3. Session + profile → MainShell
+///   4. Session, but the profile can't be checked and there is no offline
+///      evidence of onboarding → retry screen
 class _AuthGate extends StatefulWidget {
   const _AuthGate();
 
@@ -88,7 +159,7 @@ class _AuthGate extends StatefulWidget {
 
 class _AuthGateState extends State<_AuthGate> {
   bool _ready = false;
-  _AuthStep _step = _AuthStep.login;
+  AuthStep _step = AuthStep.login;
   StreamSubscription<AuthState>? _authSub;
 
   @override
@@ -110,9 +181,11 @@ class _AuthGateState extends State<_AuthGate> {
     try {
       _authSub = supabase.auth.onAuthStateChange.listen((data) {
         if (data.event == AuthChangeEvent.signedOut && mounted) {
+          // Drop any screens pushed on top of the shell (settings, map…).
+          Navigator.maybeOf(context)?.popUntil((route) => route.isFirst);
           setState(() {
             _ready = true;
-            _step = _AuthStep.login;
+            _step = AuthStep.login;
           });
         }
       }, onError: (Object e) => debugPrint('Auth state error: $e'));
@@ -122,43 +195,22 @@ class _AuthGateState extends State<_AuthGate> {
   }
 
   Future<void> _checkAuth() async {
-    try {
-      final userId = currentUserId;
+    final step = await decideAuthStep(
+      userId: _safeCurrentUserId(),
+      remoteHasProfile: _remoteHasProfile,
+      localHasProfile: _localHasProfile,
+      metadataOnboarded: _metadataOnboarded(),
+    );
+    if (!mounted) return;
+    setState(() {
+      _ready = true;
+      _step = step;
+    });
+  }
 
-      if (userId == null) {
-        // Not signed in → login screen
-        if (mounted) {
-          setState(() {
-            _ready = true;
-            _step = _AuthStep.login;
-          });
-        }
-        return;
-      }
-
-      // Signed in — check if user has a profile
-      final profile = await supabase
-          .from('user_profiles')
-          .select('id')
-          .eq('user_id', userId)
-          .maybeSingle();
-
-      if (mounted) {
-        setState(() {
-          _ready = true;
-          _step = profile != null ? _AuthStep.main : _AuthStep.onboarding;
-        });
-      }
-    } catch (e) {
-      // If profile check or initialization fails, default to login to prevent infinite loading
-      debugPrint('Auth check error: $e');
-      if (mounted) {
-        setState(() {
-          _ready = true;
-          _step = _AuthStep.login;
-        });
-      }
-    }
+  void _retry() {
+    setState(() => _ready = false);
+    _checkAuth();
   }
 
   void _onLoginSuccess() {
@@ -169,7 +221,7 @@ class _AuthGateState extends State<_AuthGate> {
   }
 
   void _onOnboardingComplete() {
-    setState(() => _step = _AuthStep.main);
+    setState(() => _step = AuthStep.main);
   }
 
   @override
@@ -182,17 +234,78 @@ class _AuthGateState extends State<_AuthGate> {
     }
 
     switch (_step) {
-      case _AuthStep.login:
+      case AuthStep.login:
         return LoginScreen(onLoginSuccess: _onLoginSuccess);
-      case _AuthStep.onboarding:
+      case AuthStep.onboarding:
         return OnboardingScreen(onComplete: _onOnboardingComplete);
-      case _AuthStep.main:
+      case AuthStep.main:
         return const _MainShell();
+      case AuthStep.offline:
+        return ConnectionErrorScreen(
+          onRetry: _retry,
+          onSignOut: () => AccountService().signOut(),
+        );
     }
   }
 }
 
-enum _AuthStep { login, onboarding, main }
+/// Shown when a signed-in user's profile can't be checked (no connection)
+/// and there is no offline record that onboarding was completed.
+class ConnectionErrorScreen extends StatelessWidget {
+  const ConnectionErrorScreen({super.key, required this.onRetry, this.onSignOut});
+
+  final VoidCallback onRetry;
+  final VoidCallback? onSignOut;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(32),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.wifi_off_rounded, color: AppColors.textSecondary, size: 48),
+              const SizedBox(height: 16),
+              Text('No connection',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.outfit(
+                      color: AppColors.textPrimary, fontSize: 20, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              Text(
+                'Carta needs an internet connection to finish setting up your profile. '
+                'Check your connection and try again.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.outfit(
+                    color: AppColors.textSecondary, fontSize: 13, height: 1.5),
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh_rounded),
+                label: Text('Try again', style: GoogleFonts.outfit(fontWeight: FontWeight.w600)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.neonBlue,
+                  foregroundColor: Colors.black,
+                  minimumSize: const Size(160, 48),
+                ),
+              ),
+              if (onSignOut != null) ...[
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: onSignOut,
+                  child: Text('Sign out',
+                      style: GoogleFonts.outfit(color: AppColors.textSecondary)),
+                ),
+              ],
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Shown instead of the app when a release build has no valid https BACKEND_URL.
 class _ConfigErrorScreen extends StatelessWidget {

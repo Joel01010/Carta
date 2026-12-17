@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -5,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../services/sync_service.dart';
 import '../services/carta_api_service.dart';
 import '../services/supabase_write_service.dart';
+import '../services/account_service.dart';
 import '../core/supabase_connector.dart';
 import '../models/chat_response.dart';
 import '../widgets/neon_voice_orb.dart';
@@ -14,6 +16,7 @@ import '../widgets/local_sync_indicator.dart';
 import '../widgets/glass_input_bar.dart';
 import '../widgets/itinerary_bottom_sheet.dart';
 import '../widgets/report_dialog.dart';
+import 'map_screen.dart';
 import 'settings_screen.dart';
 
 // ---------------------------------------------------------------------------
@@ -46,11 +49,33 @@ const _filterKeys = ['all', 'meal', 'event', 'drinks'];
 // HomeScreen
 // ---------------------------------------------------------------------------
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({
+    super.key,
+    this.api,
+    this.saveItinerary,
+    this.onSessionExpired,
+    this.userId,
+  });
+
+  /// Injectable for tests; defaults to [CartaApiService.instance].
+  final CartaApiService? api;
+
+  /// Saves a plan and returns its id (null on failure). Defaults to
+  /// [SupabaseWriteService.saveItinerary].
+  final Future<String?> Function(String userId, ItineraryModel itinerary)? saveItinerary;
+
+  /// Called when the backend rejects the session (401 after a refresh).
+  /// Defaults to signing out, which makes the auth gate show the login screen.
+  final Future<void> Function()? onSessionExpired;
+
+  /// Injectable for tests; defaults to the signed-in Supabase user id.
+  final String? Function()? userId;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
+
+const _greeting = "Hey! I'm Carta 👋 Your city, mapped for you. What are we planning?";
 
 class _HomeScreenState extends State<HomeScreen> {
   bool _isLoading = false;
@@ -58,19 +83,28 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isDragOver = false;
 
   ItineraryModel? _currentItinerary;
+
+  /// The itinerary most recently saved to Supabase (drives the "Synced" badge).
+  ItineraryModel? _savedItinerary;
   final List<ItineraryItem> _dailyPlanItems = [];
 
+  final _chatEndKey = GlobalKey();
+
   final List<ChatMessage> _messages = [
-    ChatMessage(
-      text: "Hey! I'm Carta 👋 Your city, mapped for you. What are we planning?",
-      role: MessageRole.ai,
-    ),
+    ChatMessage(text: _greeting, role: MessageRole.ai),
   ];
 
-  /// userId from Supabase auth — NEVER hardcoded.
-  /// The auth gate in main.dart guarantees currentUserId is non-null
-  /// before the user reaches this screen.
-  String get _userId => currentUserId!;
+  CartaApiService get _api => widget.api ?? CartaApiService.instance;
+
+  /// userId from Supabase auth — NEVER hardcoded. Null if the session ended.
+  String? get _userId {
+    if (widget.userId != null) return widget.userId!();
+    try {
+      return currentUserId;
+    } catch (_) {
+      return null;
+    }
+  }
 
   @override
   void initState() {
@@ -78,52 +112,101 @@ class _HomeScreenState extends State<HomeScreen> {
     SyncService.instance.init();
   }
 
+  /// Keeps the newest chat message in view.
+  void _scrollToLatest() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _chatEndKey.currentContext;
+      if (!mounted || ctx == null) return;
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 1.0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  void _addAiMessage(String text, {bool reportable = false}) {
+    _messages.add(ChatMessage(text: text, role: MessageRole.ai, reportable: reportable));
+  }
+
   // ── Send message to real backend ────────────────────────────────────────
-  Future<void> _onMessageSubmitted(String text) async {
+  Future<void> _onMessageSubmitted(String text, {bool regenerate = false}) async {
+    if (_isLoading) return;
     setState(() {
       _messages.add(ChatMessage(text: text, role: MessageRole.user));
       _isLoading = true;
     });
+    _scrollToLatest();
 
     try {
-      final response = await CartaApiService.instance.sendChat(
+      final response = await _api.sendChat(
         message: text,
+        // Sent so the backend can modify the current plan ("make it cheaper")
+        // or, with [regenerate], produce a different one.
         previousItinerary: _currentItinerary?.toJson(),
+        regenerate: regenerate,
       );
 
       if (!mounted) return;
 
+      final reply = response.reply.trim().isEmpty
+          ? (response.itinerary != null
+              ? "Here's a plan for you."
+              : "I couldn't put a plan together this time. Could you try rephrasing?")
+          : response.reply;
       setState(() {
         _isLoading = false;
-        _messages.add(ChatMessage(
-            text: response.reply, role: MessageRole.ai, reportable: true));
+        _addAiMessage(reply, reportable: true);
+        if (response.itinerary != null) {
+          _currentItinerary = response.itinerary;
+          _activeFilter = 'all';
+        }
       });
+      _scrollToLatest();
 
       // If we got an itinerary, show the bottom sheet
       if (response.itinerary != null) {
-        _currentItinerary = response.itinerary;
         _showItinerarySheet(response.itinerary!);
       }
     } on CartaApiException catch (e) {
       if (!mounted) return;
+      if (e.kind == CartaApiErrorKind.debounced) {
+        setState(() {
+          _isLoading = false;
+          _messages.removeLast();
+        });
+        _showSnackbar(e.message);
+        return;
+      }
+      final String bubble;
+      switch (e.kind) {
+        case CartaApiErrorKind.network:
+          bubble = CartaApiService.offlineMessage;
+        case CartaApiErrorKind.timeout:
+          bubble = 'That took too long — Carta might be busy. Please try again in a moment.';
+        case CartaApiErrorKind.auth:
+          bubble = 'Your session has expired. Please sign in again.';
+        default:
+          bubble = "Sorry, I couldn't make a plan right now. ${e.message}";
+      }
       setState(() {
         _isLoading = false;
-        _messages.add(ChatMessage(
-          text: "Sorry, I couldn't connect right now. Please try again.",
-          role: MessageRole.ai,
-        ));
+        _addAiMessage(bubble);
       });
-      _showSnackbar(e.message);
+      _scrollToLatest();
+      if (e.isAuthError) {
+        _showSnackbar('Your session has expired. Please sign in again.');
+        await (widget.onSessionExpired ?? () => AccountService().signOut())();
+      }
     } catch (e) {
+      debugPrint('Chat error: $e');
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _messages.add(ChatMessage(
-          text: "Something went wrong. Let's try again!",
-          role: MessageRole.ai,
-        ));
+        _addAiMessage("Something went wrong. Let's try again!");
       });
-      _showSnackbar("Carta couldn't connect. Try again.");
+      _scrollToLatest();
     }
   }
 
@@ -133,32 +216,45 @@ class _HomeScreenState extends State<HomeScreen> {
       itinerary: itinerary,
       onSave: () => _saveItinerary(itinerary),
       onRegenerate: _regenerate,
+      onViewMap: MapScreen.hasMappableStops(itinerary)
+          ? () => _openMap(itinerary)
+          : null,
+    );
+  }
+
+  void _openMap(ItineraryModel itinerary) {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => MapScreen.fromItinerary(itinerary)),
     );
   }
 
   Future<void> _saveItinerary(ItineraryModel itinerary) async {
-    final id = await SupabaseWriteService.instance.saveItinerary(_userId, itinerary);
+    final uid = _userId;
+    if (uid == null) {
+      _showSnackbar('Please sign in again to save plans.');
+      return;
+    }
+    final save = widget.saveItinerary ?? SupabaseWriteService.instance.saveItinerary;
+    final id = await save(uid, itinerary);
+    if (!mounted) return;
     if (id != null) {
-      _showSnackbar('Plan saved! ✨');
+      _showSnackbar('Plan saved! ✨ Find it under My Plan.');
       // Update daily plan items from the itinerary
       setState(() {
-        _dailyPlanItems.clear();
-        _dailyPlanItems.addAll(itinerary.stops.map((s) => ItineraryItem(
-              emoji: s.emoji,
-              title: s.name,
-              time: s.time,
-              location: s.address ?? '',
-              isSynced: true,
-              category: s.stopType,
-            )));
+        _savedItinerary = itinerary;
+        _dailyPlanItems
+          ..clear()
+          ..addAll(itinerary.stops.map((s) => _toItem(s, synced: true)));
       });
     } else {
-      _showSnackbar('Could not save plan');
+      _showSnackbar("Couldn't save the plan. Check your connection and try again.");
     }
   }
 
+  /// Asks the backend for a different plan for the same request. Sends the
+  /// current plan plus `regenerate: true` so the reply isn't the cached one.
   void _regenerate() {
-    _onMessageSubmitted('Regenerate this plan with different options');
+    _onMessageSubmitted('Give me a different plan', regenerate: true);
   }
 
   void _showSnackbar(String msg) {
@@ -172,16 +268,23 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// AI suggestions are not verified bookings, and only count as synced once
+  /// the user has saved the plan.
+  ItineraryItem _toItem(StopModel s, {required bool synced}) => ItineraryItem(
+        emoji: s.emoji,
+        title: s.name,
+        time: s.time,
+        location: s.address ?? '',
+        isVerified: false,
+        isSynced: synced,
+        category: s.stopType,
+      );
+
   List<ItineraryItem> get _filteredItems {
-    if (_currentItinerary == null) return [];
-    final items = _currentItinerary!.stops.map((s) => ItineraryItem(
-          emoji: s.emoji,
-          title: s.name,
-          time: s.time,
-          location: s.address ?? '',
-          isSynced: true,
-          category: s.stopType,
-        ));
+    final itinerary = _currentItinerary;
+    if (itinerary == null) return [];
+    final synced = identical(itinerary, _savedItinerary);
+    final items = itinerary.stops.map((s) => _toItem(s, synced: synced));
     if (_activeFilter == 'all') return items.toList();
     return items.where((e) => e.category == _activeFilter).toList();
   }
@@ -204,7 +307,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     _buildOrbSection(),
                     const SizedBox(height: 24),
                     _buildChatHistory(),
-                    const SizedBox(height: 32),
+                    SizedBox(key: _chatEndKey, height: 32),
                     _buildEventsHub(),
                     const SizedBox(height: 100),
                   ],
@@ -220,12 +323,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _clearChat() {
     setState(() {
-      _messages.clear();
-      _messages.add(ChatMessage(
-        text: "Hey! I'm Carta 👋 Your city, mapped for you. What are we planning?",
-        role: MessageRole.ai,
-      ));
+      _messages
+        ..clear()
+        ..add(ChatMessage(text: _greeting, role: MessageRole.ai));
       _currentItinerary = null;
+      _savedItinerary = null;
+      _activeFilter = 'all';
       _dailyPlanItems.clear();
     });
   }
@@ -237,36 +340,42 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          RichText(
-            text: TextSpan(
-              style: GoogleFonts.outfit(
-                  fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.5),
-              children: const [
-                TextSpan(text: 'Car', style: TextStyle(color: AppColors.neonBlue)),
-                TextSpan(text: 'ta', style: TextStyle(color: AppColors.deepBlue)),
-              ],
-            ),
-          ),
-          Row(children: [
-            if (_messages.length > 1)
-              GestureDetector(
-                onTap: _clearChat,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  margin: const EdgeInsets.only(right: 8),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceBorder,
-                    borderRadius: BorderRadius.circular(12),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Semantics(
+                header: true,
+                label: 'Carta',
+                excludeSemantics: true,
+                child: RichText(
+                  textScaler: MediaQuery.textScalerOf(context),
+                  text: TextSpan(
+                    style: GoogleFonts.outfit(
+                        fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.5),
+                    children: const [
+                      TextSpan(text: 'Car', style: TextStyle(color: AppColors.neonBlue)),
+                      TextSpan(text: 'ta', style: TextStyle(color: AppColors.deepBlue)),
+                    ],
                   ),
-                  child: Text('Clear',
-                      style: GoogleFonts.outfit(
-                        color: AppColors.textSecondary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      )),
                 ),
               ),
-            const LocalSyncIndicator(),
+            ),
+          ),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            if (_messages.length > 1)
+              IconButton(
+                tooltip: 'Clear chat',
+                onPressed: _isLoading ? null : _clearChat,
+                icon: const Icon(Icons.delete_sweep_rounded,
+                    color: AppColors.textSecondary, size: 22),
+              ),
+            const SizedBox(width: 4),
+            MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                  textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3)),
+              child: const LocalSyncIndicator(),
+            ),
             const SizedBox(width: 4),
             IconButton(
               tooltip: 'Settings',
@@ -332,13 +441,16 @@ class _HomeScreenState extends State<HomeScreen> {
               decoration: BoxDecoration(
                   color: AppColors.neonBlue, borderRadius: BorderRadius.circular(2))),
           const SizedBox(width: 8),
-          Text('Chat with Carta',
-              style: GoogleFonts.outfit(
-                color: AppColors.textSecondary,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 1.1,
-              )),
+          Flexible(
+            child: Text('Chat with Carta',
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.outfit(
+                  color: AppColors.textSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 1.1,
+                )),
+          ),
         ]),
       ),
       Padding(
@@ -355,7 +467,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       if (_isLoading)
         Padding(
-          padding: const EdgeInsets.only(left: 56, top: 4),
+          padding: const EdgeInsets.only(left: 56, top: 4, right: 16),
           child: Row(children: [
             SizedBox(
               width: 16, height: 16,
@@ -365,9 +477,11 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            Text('Carta is thinking…',
-                style: GoogleFonts.outfit(
-                    color: AppColors.textSecondary, fontSize: 12, fontStyle: FontStyle.italic)),
+            Flexible(
+              child: Text('Carta is thinking… this can take up to a minute.',
+                  style: GoogleFonts.outfit(
+                      color: AppColors.textSecondary, fontSize: 12, fontStyle: FontStyle.italic)),
+            ),
           ]),
         ),
     ]);
@@ -396,6 +510,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ]),
             ),
+            if (_currentItinerary != null &&
+                MapScreen.hasMappableStops(_currentItinerary!))
+              IconButton(
+                tooltip: 'View route on map',
+                icon: const Icon(Icons.map_rounded, color: AppColors.neonBlue),
+                onPressed: () => _openMap(_currentItinerary!),
+              ),
             if (_currentItinerary != null)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
@@ -413,7 +534,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
       // Filter chips
       SizedBox(
-        height: 38,
+        height: 22 + MediaQuery.textScalerOf(context).scale(20),
         child: ListView.builder(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.only(left: 20, right: 8),
@@ -422,10 +543,14 @@ class _HomeScreenState extends State<HomeScreen> {
             final key = _filterKeys[i];
             final label = _filterOptions[i];
             final isActive = _activeFilter == key;
-            return GestureDetector(
+            return Semantics(
+              button: true,
+              selected: isActive,
+              child: GestureDetector(
               onTap: () => setState(() => _activeFilter = key),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
+                alignment: Alignment.center,
                 margin: const EdgeInsets.only(right: 8),
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                 decoration: BoxDecoration(
@@ -448,6 +573,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       color: isActive ? Colors.white : AppColors.textSecondary,
                     )),
               ),
+              ),
             );
           },
         ),
@@ -457,13 +583,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
       // Horizontal event cards (from itinerary or empty)
       SizedBox(
-        height: 220,
+        // Cards grow with the user's font size; keep the row tall enough.
+        height: math.max(220, 80 + MediaQuery.textScalerOf(context).scale(120)),
         child: _filteredItems.isEmpty
             ? Center(
                 child: Text(
                   _currentItinerary == null
                       ? 'Ask Carta to plan your weekend ✨'
                       : 'No stops in this category',
+                  textAlign: TextAlign.center,
                   style: GoogleFonts.outfit(color: AppColors.textSecondary, fontSize: 13),
                 ))
             : ListView.builder(
@@ -502,9 +630,12 @@ class _HomeScreenState extends State<HomeScreen> {
               decoration: BoxDecoration(
                   color: AppColors.deepBlue, borderRadius: BorderRadius.circular(2))),
           const SizedBox(width: 8),
-          Text('Daily Plan',
-              style: GoogleFonts.outfit(
-                color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.w700)),
+          Flexible(
+            child: Text('Daily Plan',
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.outfit(
+                  color: AppColors.textPrimary, fontSize: 18, fontWeight: FontWeight.w700)),
+          ),
           const SizedBox(width: 8),
           Flexible(
             child: Text(
@@ -550,9 +681,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                     const Icon(Icons.add_circle_outline, color: AppColors.neonBlue, size: 16),
                     const SizedBox(width: 6),
-                    Text('Drop to add to Daily Plan',
+                    Flexible(
+                      child: Text('Drop to add to Daily Plan',
                         style: GoogleFonts.outfit(
                           color: AppColors.neonBlue, fontSize: 12, fontWeight: FontWeight.w600)),
+                    ),
                   ]),
                 ),
               if (_dailyPlanItems.isNotEmpty)
@@ -657,7 +790,6 @@ class _ChatBubble extends StatelessWidget {
           if (isAI && onReport != null)
             IconButton(
               tooltip: 'Report response',
-              visualDensity: VisualDensity.compact,
               icon: Icon(Icons.outlined_flag_rounded,
                   size: 16, color: AppColors.textSecondary.withValues(alpha: 0.7)),
               onPressed: onReport,

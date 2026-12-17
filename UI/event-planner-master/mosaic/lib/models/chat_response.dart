@@ -23,24 +23,34 @@ class ItineraryModel {
   final String summary;
   final List<StopModel> stops;
 
+  /// What the backend built this plan for (city, area, mood, budget,
+  /// time_of_day, date, constraints, …). Opaque to the app: it is sent back
+  /// inside `previous_itinerary` so follow-up edits and Regenerate keep the
+  /// original budget / area / mood. Not stored in Supabase.
+  final Map<String, dynamic>? requestContext;
+
   const ItineraryModel({
     required this.title,
     required this.date,
     required this.totalCostEstimate,
     required this.summary,
     required this.stops,
+    this.requestContext,
   });
 
   factory ItineraryModel.fromJson(Map<String, dynamic> json) {
     return ItineraryModel(
       title: json['title'] as String? ?? '',
       date: json['date'] as String? ?? '',
-      totalCostEstimate: json['total_cost_estimate'] as int? ?? 0,
+      totalCostEstimate: (json['total_cost_estimate'] as num?)?.round() ?? 0,
       summary: json['summary'] as String? ?? '',
       stops: (json['stops'] as List<dynamic>?)
               ?.map((s) => StopModel.fromJson(s as Map<String, dynamic>))
               .toList() ??
           [],
+      requestContext: json['request_context'] is Map
+          ? Map<String, dynamic>.from(json['request_context'] as Map)
+          : null,
     );
   }
 
@@ -50,6 +60,7 @@ class ItineraryModel {
         'total_cost_estimate': totalCostEstimate,
         'summary': summary,
         'stops': stops.map((s) => s.toJson()).toList(),
+        if (requestContext != null) 'request_context': requestContext,
       };
 }
 
@@ -86,8 +97,8 @@ class StopModel {
       address: json['address'] as String?,
       lat: (json['lat'] as num?)?.toDouble(),
       lng: (json['lng'] as num?)?.toDouble(),
-      costEstimate: json['cost_estimate'] as int? ?? 0,
-      durationMins: json['duration_mins'] as int? ?? 60,
+      costEstimate: (json['cost_estimate'] as num?)?.round() ?? 0,
+      durationMins: (json['duration_mins'] as num?)?.round() ?? 60,
       notes: json['notes'] as String?,
       externalUrl: json['external_url'] as String?,
     );

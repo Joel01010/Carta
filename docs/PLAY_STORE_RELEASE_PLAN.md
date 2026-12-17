@@ -42,7 +42,9 @@ Also done (second pass): original app icon (adaptive + themed, iOS, web), Play i
 2. **Turn on GitHub Pages:** repo Settings → Pages → Deploy from a branch → `claude/relaxed-planck-6d0dw2`, folder `/docs`
    (switch to `main` after merging). Then check https://joel01010.github.io/Carta/legal/privacy-policy.html loads.
 3. **Database:** "Joel01010's Project" didn't answer any query (even `select 1`) from this session. Check it in the
-   Supabase dashboard (restart it if needed), then run `carta_backend/migrations/002_security_hardening.sql` in the SQL editor.
+   Supabase dashboard (restart it if needed), then run `carta_backend/migrations/002_security_hardening.sql`,
+   `003_saved_plans_bookings_ratings.sql` and `004_place_source_overpass.sql` in that order in the SQL editor,
+   and paste `carta_backend/powersync_sync_rules.yaml` into the PowerSync dashboard (Sync Rules). Without 003, Save Plan fails.
 4. **Install CI:** `git mv tools/ci/ci.yml .github/workflows/ci.yml` and push from your machine.
 5. **Upload key:** create it with `keytool` (README), then either keep `android/key.properties` locally or add the
    repo secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `ANDROID_KEY_ALIAS`, `APP_ENV`.

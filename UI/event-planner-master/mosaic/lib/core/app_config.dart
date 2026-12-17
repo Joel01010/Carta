@@ -8,6 +8,14 @@ class AppConfig {
   /// debug/profile builds when BACKEND_URL is not set.
   static const String devBackendUrl = 'http://10.0.2.2:8000';
 
+  /// Auth user-metadata flag set once onboarding has saved the profile. It is
+  /// persisted with the session, so the auth gate can read it offline.
+  static const String onboardedMetadataKey = 'carta_onboarded';
+
+  /// Package name sent as the User-Agent for OpenStreetMap tile requests
+  /// (required by the OSM tile usage policy).
+  static const String osmUserAgentPackageName = 'com.joel01010.carta';
+
   static String get supabaseUrl => _env('SUPABASE_URL');
   static String get supabaseAnonKey => _env('SUPABASE_ANON_KEY');
   static String get powersyncUrl => _env('POWERSYNC_URL');

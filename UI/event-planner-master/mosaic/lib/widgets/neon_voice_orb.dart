@@ -34,9 +34,30 @@ class _NeonVoiceOrbState extends State<NeonVoiceOrb>
         AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
   }
 
+  /// True when the OS asks for reduced motion (accessibility setting).
+  bool _reduceMotion = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (reduce == _reduceMotion) return;
+    _reduceMotion = reduce;
+    if (reduce) {
+      _rotation.stop();
+      _morph.stop();
+      _pulse.stop();
+    } else {
+      _rotation.repeat();
+      _morph.repeat();
+      if (widget.isListening) _pulse.repeat(reverse: true);
+    }
+  }
+
   @override
   void didUpdateWidget(NeonVoiceOrb old) {
     super.didUpdateWidget(old);
+    if (_reduceMotion) return;
     if (widget.isListening && !old.isListening) {
       _pulse.repeat(reverse: true);
       _rotation.duration = const Duration(seconds: 4);
@@ -60,7 +81,11 @@ class _NeonVoiceOrbState extends State<NeonVoiceOrb>
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    // Decorative: announce state only, not a tappable control.
+    return Semantics(
+      label: widget.isListening ? 'Carta is planning' : null,
+      excludeSemantics: true,
+      child: GestureDetector(
       onTap: widget.onTap,
       child: AnimatedBuilder(
         animation: Listenable.merge([_rotation, _morph, _pulse]),
@@ -76,6 +101,7 @@ class _NeonVoiceOrbState extends State<NeonVoiceOrb>
             ),
           ),
         ),
+      ),
       ),
     );
   }

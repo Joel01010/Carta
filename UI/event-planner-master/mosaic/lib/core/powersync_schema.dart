@@ -1,9 +1,12 @@
 import 'package:powersync/powersync.dart';
 
-/// PowerSync local-SQLite schema matching the 5 Supabase tables.
+/// PowerSync local-SQLite schema for the Supabase tables the app syncs.
 ///
-/// These tables are synced from Supabase via PowerSync sync rules.
-/// All reads go through local SQLite — never directly to Supabase.
+/// Must match carta_backend/powersync_sync_rules.yaml and the columns in
+/// carta_backend/supabase_migration.sql. Each table also has an implicit
+/// text `id` column. Postgres types arrive as: uuid/date/timestamptz/enum →
+/// text, boolean → integer (0/1), text[] → JSON array text.
+/// (cached_places is backend-only and is not synced.)
 final schema = Schema([
   Table('user_profiles', [
     Column.text('user_id'),
@@ -20,10 +23,11 @@ final schema = Schema([
 
   Table('itineraries', [
     Column.text('user_id'),
-    Column.text('date'),
+    Column.text('date'),                 // YYYY-MM-DD
     Column.integer('total_cost_estimate'),
     Column.text('title'),
     Column.text('summary'),
+    Column.integer('saved'),             // 1 = saved with "Save Plan"
     Column.text('created_at'),
   ]),
 
@@ -31,7 +35,7 @@ final schema = Schema([
     Column.text('itinerary_id'),
     Column.integer('sequence_order'),
     Column.text('time'),
-    Column.text('stop_type'),
+    Column.text('stop_type'),            // meal | event | drinks | fuel
     Column.text('name'),
     Column.text('address'),
     Column.real('lat'),
@@ -40,20 +44,6 @@ final schema = Schema([
     Column.integer('duration_mins'),
     Column.text('notes'),
     Column.text('external_url'),
-    Column.text('created_at'),
-  ]),
-
-  Table('cached_places', [
-    Column.text('itinerary_id'),
-    Column.text('place_type'),
-    Column.text('name'),
-    Column.text('address'),
-    Column.real('lat'),
-    Column.real('lng'),
-    Column.real('rating'),
-    Column.integer('price_level'),
-    Column.integer('open_now'),
-    Column.text('source'),
     Column.text('created_at'),
   ]),
 

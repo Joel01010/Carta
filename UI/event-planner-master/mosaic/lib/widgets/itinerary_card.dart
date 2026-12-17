@@ -3,6 +3,9 @@ import '../theme/app_theme.dart';
 
 /// Itinerary data model for event cards.
 class ItineraryItem {
+  /// Database id of the stop (itinerary_stops.id) when the item comes from a
+  /// saved plan; null for not-yet-saved suggestions.
+  final String? id;
   final String emoji;
   final String title;
   final String time;
@@ -12,11 +15,12 @@ class ItineraryItem {
   final String category;
 
   const ItineraryItem({
+    this.id,
     required this.emoji,
     required this.title,
     required this.time,
     required this.location,
-    this.isVerified = true,
+    this.isVerified = false,
     this.isSynced = true,
     this.category = 'all',
   });
@@ -62,15 +66,8 @@ class _CardContent extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border(
-          left: BorderSide(
-            color: isDragging ? AppColors.neonBlue : AppColors.neonBlue,
-            width: 2,
-          ),
-          top: BorderSide(color: AppColors.surfaceBorder, width: 1),
-          right: BorderSide(color: AppColors.surfaceBorder, width: 1),
-          bottom: BorderSide(color: AppColors.surfaceBorder, width: 1),
-        ),
+        // Rounded borders must use one colour; the neon accent is drawn inside the clip below.
+        border: Border.all(color: AppColors.surfaceBorder, width: 1),
         boxShadow: [
           if (isDragging)
             BoxShadow(
@@ -82,68 +79,81 @@ class _CardContent extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(20),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(item.emoji, style: const TextStyle(fontSize: 26)),
-                  Row(children: [
-                    if (item.isSynced) _SyncBadge(synced: item.isSynced),
-                    if (item.isVerified) ...[
-                      const SizedBox(width: 6),
-                      _VerifiedBadge(),
-                    ],
-                  ]),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(item.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: AppColors.textPrimary,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    height: 1.3,
-                  )),
-              const SizedBox(height: 6),
-              Text(item.time,
-                  style: const TextStyle(
-                    color: AppColors.neonBlue,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  )),
-              const SizedBox(height: 4),
-              Text(item.location,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: AppColors.textSecondary,
-                    fontSize: 11,
-                  )),
-              const SizedBox(height: 10),
-              const Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Icon(Icons.drag_indicator_rounded,
-                      size: 14, color: AppColors.textSecondary),
-                  SizedBox(width: 3),
-                  Text('hold to drag',
-                      style: TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w500,
-                      )),
-                ],
-              ),
-            ],
+        child: Stack(children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(item.emoji, style: const TextStyle(fontSize: 26)),
+                    Row(children: [
+                      if (item.isSynced) _SyncBadge(synced: item.isSynced),
+                      if (item.isVerified) ...[
+                        const SizedBox(width: 6),
+                        _VerifiedBadge(),
+                      ],
+                    ]),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(item.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      height: 1.3,
+                    )),
+                const SizedBox(height: 6),
+                Text(item.time,
+                    style: const TextStyle(
+                      color: AppColors.neonBlue,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    )),
+                const SizedBox(height: 4),
+                Text(item.location,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 11,
+                    )),
+                const SizedBox(height: 10),
+                const Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Icon(Icons.drag_indicator_rounded,
+                        size: 14, color: AppColors.textSecondary),
+                    SizedBox(width: 3),
+                    Flexible(
+                      child: Text('hold to drag',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w500,
+                          )),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
+          // Neon accent on the left edge.
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            child: Container(width: 2, color: AppColors.neonBlue),
+          ),
+        ]),
       ),
     );
   }

@@ -20,12 +20,18 @@ class _GlassInputBarState extends State<GlassInputBar> {
     super.dispose();
   }
 
+  /// Max characters per message (the backend truncates at 2000).
+  static const maxLength = 1000;
+
+  bool get _enabled => widget.onSubmitted != null;
+
   void _submit() {
     final text = _controller.text.trim();
-    if (text.isNotEmpty) {
-      widget.onSubmitted?.call(text);
-      _controller.clear();
-    }
+    // While Carta is busy the bar is disabled: keep the typed text instead of
+    // silently clearing it.
+    if (text.isEmpty || !_enabled) return;
+    widget.onSubmitted!(text);
+    _controller.clear();
   }
 
   @override
@@ -33,7 +39,7 @@ class _GlassInputBarState extends State<GlassInputBar> {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 250),
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.only(left: 16, right: 4, top: 2, bottom: 2),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(30),
@@ -53,14 +59,21 @@ class _GlassInputBarState extends State<GlassInputBar> {
             : [],
       ),
       child: Row(children: [
-        const Icon(Icons.auto_awesome_rounded,
-            color: AppColors.neonBlue, size: 20),
+        const ExcludeSemantics(
+          child: Icon(Icons.auto_awesome_rounded,
+              color: AppColors.neonBlue, size: 20),
+        ),
         const SizedBox(width: 10),
         Expanded(
           child: Focus(
             onFocusChange: (f) => setState(() => _hasFocus = f),
             child: TextField(
               controller: _controller,
+              minLines: 1,
+              maxLines: 4,
+              maxLength: maxLength,
+              textInputAction: TextInputAction.send,
+              textCapitalization: TextCapitalization.sentences,
               style: const TextStyle(
                   color: AppColors.textPrimary, fontSize: 14),
               cursorColor: AppColors.neonBlue,
@@ -68,6 +81,8 @@ class _GlassInputBarState extends State<GlassInputBar> {
               decoration: const InputDecoration(
                 hintText: 'Ask Carta anything… or type a plan',
                 hintStyle: TextStyle(color: AppColors.textSecondary, fontSize: 14),
+                hintMaxLines: 1,
+                counterText: '',
                 border: InputBorder.none,
                 contentPadding: EdgeInsets.symmetric(vertical: 12),
               ),
@@ -75,23 +90,43 @@ class _GlassInputBarState extends State<GlassInputBar> {
             ),
           ),
         ),
-        const SizedBox(width: 8),
-        GestureDetector(
-          onTap: _submit,
-          child: Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: AppGradients.primary,
-              boxShadow: [
-                BoxShadow(
-                    color: AppColors.neonBlue.withValues(alpha: 0.4),
-                    blurRadius: 12),
-              ],
+        const SizedBox(width: 4),
+        Semantics(
+          button: true,
+          enabled: _enabled,
+          label: 'Send message',
+          excludeSemantics: true,
+          child: Tooltip(
+            message: 'Send',
+            child: InkResponse(
+              onTap: _enabled ? _submit : null,
+              radius: 24,
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: Center(
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 200),
+                    opacity: _enabled ? 1 : 0.4,
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: AppGradients.primary,
+                        boxShadow: [
+                          BoxShadow(
+                              color: AppColors.neonBlue.withValues(alpha: 0.4),
+                              blurRadius: 12),
+                        ],
+                      ),
+                      child: const Icon(Icons.send_rounded,
+                          color: Colors.white, size: 17),
+                    ),
+                  ),
+                ),
+              ),
             ),
-            child: const Icon(Icons.send_rounded,
-                color: Colors.white, size: 17),
           ),
         ),
       ]),

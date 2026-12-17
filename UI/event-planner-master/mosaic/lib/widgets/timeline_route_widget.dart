@@ -3,17 +3,27 @@ import '../theme/app_theme.dart';
 import '../widgets/itinerary_card.dart';
 
 /// Timeline/Route widget connecting itinerary stops with a neon-blue line.
+///
+/// When [onRate] is set, each stop can be swiped: right = liked, left =
+/// skipped. The stop springs back; [onRate] receives the stop's index.
 class TimelineRouteWidget extends StatelessWidget {
   final List<ItineraryItem> items;
-  const TimelineRouteWidget({super.key, required this.items});
+  final String heading;
+  final void Function(int index, bool liked)? onRate;
+  const TimelineRouteWidget({
+    super.key,
+    required this.items,
+    this.heading = "Tonight's Route",
+    this.onRate,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Padding(
-        padding: EdgeInsets.only(left: 20, bottom: 12),
-        child: Text("Tonight's Route",
-            style: TextStyle(
+      Padding(
+        padding: const EdgeInsets.only(left: 20, bottom: 12),
+        child: Text(heading,
+            style: const TextStyle(
               color: AppColors.neonBlue,
               fontWeight: FontWeight.w700,
               fontSize: 14,
@@ -25,10 +35,45 @@ class TimelineRouteWidget extends StatelessWidget {
         physics: const NeverScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: 20),
         itemCount: items.length,
-        itemBuilder: (ctx, i) =>
-            _TimelineStop(item: items[i], isLast: i == items.length - 1, index: i),
+        itemBuilder: (ctx, i) {
+          final stop =
+              _TimelineStop(item: items[i], isLast: i == items.length - 1, index: i);
+          final rate = onRate;
+          if (rate == null) return stop;
+          return Dismissible(
+            key: ValueKey('stop-${items[i].id ?? i}'),
+            background: const _SwipeHint(liked: true),
+            secondaryBackground: const _SwipeHint(liked: false),
+            confirmDismiss: (direction) async {
+              rate(i, direction == DismissDirection.startToEnd);
+              return false; // rating only — keep the stop in the plan
+            },
+            child: stop,
+          );
+        },
       ),
     ]);
+  }
+}
+
+class _SwipeHint extends StatelessWidget {
+  final bool liked;
+  const _SwipeHint({required this.liked});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = liked ? AppColors.statusConfirmed : AppColors.statusCancelled;
+    return Container(
+      alignment: liked ? Alignment.centerLeft : Alignment.centerRight,
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(liked ? Icons.thumb_up_alt_rounded : Icons.thumb_down_alt_rounded,
+            color: color, size: 18),
+        const SizedBox(width: 6),
+        Text(liked ? 'Like' : 'Skip',
+            style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 12)),
+      ]),
+    );
   }
 }
 

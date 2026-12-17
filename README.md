@@ -175,7 +175,8 @@ The app uses PowerSync for local-first sync. If PowerSync is unavailable, screen
 ## Database
 
 Apply the migration in `carta_backend/supabase_migration.sql` to a new Supabase project.
-For a database created from an earlier version of that file, run `carta_backend/migrations/002_security_hardening.sql` instead. It fixes insert policies that let any client write into other users' rows and adds the `ai_reports` table.
+For a database created from an earlier version of that file, run the scripts in `carta_backend/migrations/` (002, 003, 004) in order instead. They fix insert policies that let any client write into other users' rows and add `ai_reports`, `itineraries.saved`, `stop_ratings` and the `powersync` publication.
+After changing `carta_backend/powersync_sync_rules.yaml`, deploy it in the PowerSync dashboard.
 
 Key tables:
 - `user_profiles` — city, cuisines, event types, budget, distance preferences

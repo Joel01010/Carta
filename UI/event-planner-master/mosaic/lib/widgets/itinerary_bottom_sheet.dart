@@ -10,27 +10,34 @@ class ItineraryBottomSheet extends StatelessWidget {
   final VoidCallback onSave;
   final VoidCallback onRegenerate;
 
+  /// Opens the route map; the button is hidden when null.
+  final VoidCallback? onViewMap;
+
   const ItineraryBottomSheet({
     super.key,
     required this.itinerary,
     required this.onSave,
     required this.onRegenerate,
+    this.onViewMap,
   });
 
-  static void show(
+  static Future<void> show(
     BuildContext context, {
     required ItineraryModel itinerary,
     required VoidCallback onSave,
     required VoidCallback onRegenerate,
+    VoidCallback? onViewMap,
   }) {
-    showModalBottomSheet(
+    return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => ItineraryBottomSheet(
         itinerary: itinerary,
         onSave: onSave,
         onRegenerate: onRegenerate,
+        onViewMap: onViewMap,
       ),
     );
   }
@@ -38,7 +45,7 @@ class ItineraryBottomSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DraggableScrollableSheet(
-      initialChildSize: 0.55,
+      initialChildSize: 0.6,
       maxChildSize: 0.85,
       minChildSize: 0.35,
       builder: (_, controller) => Container(
@@ -51,7 +58,9 @@ class ItineraryBottomSheet extends StatelessWidget {
             right: BorderSide(color: AppColors.surfaceBorder, width: 1),
           ),
         ),
-        child: ListView(controller: controller, padding: const EdgeInsets.all(20), children: [
+        child: Column(children: [
+          Expanded(
+            child: ListView(controller: controller, padding: const EdgeInsets.fromLTRB(20, 20, 20, 8), children: [
           // Handle bar
           Center(
             child: Container(
@@ -65,7 +74,7 @@ class ItineraryBottomSheet extends StatelessWidget {
           ),
 
           // Title
-          Text(itinerary.title,
+          Text(itinerary.title.isEmpty ? 'Your plan' : itinerary.title,
               style: GoogleFonts.outfit(
                 color: AppColors.textPrimary,
                 fontSize: 20,
@@ -81,7 +90,11 @@ class ItineraryBottomSheet extends StatelessWidget {
           const SizedBox(height: 10),
 
           // Cost badge
-          Row(children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               decoration: BoxDecoration(
@@ -95,50 +108,41 @@ class ItineraryBottomSheet extends StatelessWidget {
                     fontWeight: FontWeight.w700,
                   )),
             ),
-            const SizedBox(width: 8),
             Text(itinerary.date,
                 style: GoogleFonts.outfit(
                   color: AppColors.textSecondary, fontSize: 12)),
           ]),
           const SizedBox(height: 18),
 
-          // Horizontal stop cards
+          // Horizontal stop cards — height grows with the user's font size.
           SizedBox(
-            height: 130,
+            height: 70 + MediaQuery.textScalerOf(context).scale(64),
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
               itemCount: itinerary.stops.length,
               itemBuilder: (_, i) => _StopCard(stop: itinerary.stops[i]),
             ),
           ),
-          const SizedBox(height: 24),
-
-          // Buttons
-          Row(children: [
-            Expanded(
-              child: _ActionButton(
-                label: 'Save Plan',
-                icon: Icons.bookmark_rounded,
-                gradient: AppGradients.primaryReversed,
-                onTap: () {
-                  onSave();
-                  Navigator.pop(context);
-                },
+          if (itinerary.stops.isEmpty)
+            Text('No stops in this plan.',
+                style: GoogleFonts.outfit(color: AppColors.textSecondary, fontSize: 13)),
+          const SizedBox(height: 12),
+          Text(
+            'Want changes? Ask for them in the chat, or tap Regenerate for a different plan.',
+            style: GoogleFonts.outfit(color: AppColors.textSecondary, fontSize: 12, height: 1.4),
+          ),
+          if (onViewMap != null) ...[
+            const SizedBox(height: 8),
+            Center(
+              child: TextButton.icon(
+                onPressed: onViewMap,
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                icon: const Icon(Icons.map_rounded, size: 18, color: AppColors.neonBlue),
+                label: Text('View on map',
+                    style: GoogleFonts.outfit(color: AppColors.neonBlue, fontSize: 13)),
               ),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _ActionButton(
-                label: 'Regenerate',
-                icon: Icons.refresh_rounded,
-                gradient: null,
-                onTap: () {
-                  Navigator.pop(context);
-                  onRegenerate();
-                },
-              ),
-            ),
-          ]),
+          ],
           const SizedBox(height: 8),
           Center(
             child: TextButton.icon(
@@ -151,6 +155,40 @@ class ItineraryBottomSheet extends StatelessWidget {
                   size: 16, color: AppColors.textSecondary),
               label: Text('Report this plan',
                   style: GoogleFonts.outfit(color: AppColors.textSecondary, fontSize: 12)),
+            ),
+          ),
+        ]),
+          ),
+          // Buttons stay pinned so they're reachable without dragging the sheet.
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+              child: Row(children: [
+                Expanded(
+                  child: _ActionButton(
+                    label: 'Save Plan',
+                    icon: Icons.bookmark_rounded,
+                    gradient: AppGradients.primaryReversed,
+                    onTap: () {
+                      onSave();
+                      Navigator.pop(context);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _ActionButton(
+                    label: 'Regenerate',
+                    icon: Icons.refresh_rounded,
+                    gradient: null,
+                    onTap: () {
+                      Navigator.pop(context);
+                      onRegenerate();
+                    },
+                  ),
+                ),
+              ]),
             ),
           ),
         ]),
@@ -175,10 +213,10 @@ class _StopCard extends StatelessWidget {
         border: Border.all(color: AppColors.surfaceBorder),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(stop.emoji, style: const TextStyle(fontSize: 24)),
-        const SizedBox(height: 8),
+        Text(stop.emoji, style: const TextStyle(fontSize: 24), textScaler: TextScaler.noScaling),
+        const SizedBox(height: 6),
         Text(stop.name,
-            maxLines: 2,
+            maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: GoogleFonts.outfit(
               color: AppColors.textPrimary,
@@ -187,9 +225,14 @@ class _StopCard extends StatelessWidget {
             )),
         const Spacer(),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          Text(stop.time,
-              style: GoogleFonts.outfit(
-                color: AppColors.neonBlue, fontSize: 11, fontWeight: FontWeight.w500)),
+          Flexible(
+            child: Text(stop.time,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.outfit(
+                  color: AppColors.neonBlue, fontSize: 11, fontWeight: FontWeight.w500)),
+          ),
+          const SizedBox(width: 4),
           Text('₹${stop.costEstimate}',
               style: GoogleFonts.outfit(
                 color: AppColors.textSecondary, fontSize: 11)),
@@ -214,10 +257,16 @@ class _ActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
       onTap: onTap,
+      behavior: HitTestBehavior.opaque,
       child: Container(
-        height: 48,
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           gradient: gradient,
           color: gradient == null ? AppColors.surfaceBorder : null,
@@ -229,13 +278,18 @@ class _ActionButton extends StatelessWidget {
         child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           Icon(icon, color: Colors.white, size: 18),
           const SizedBox(width: 6),
-          Text(label,
-              style: GoogleFonts.outfit(
-                color: Colors.white,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              )),
+          Flexible(
+            child: Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.outfit(
+                  color: Colors.white,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                )),
+          ),
         ]),
+      ),
       ),
     );
   }
