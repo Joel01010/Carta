@@ -48,3 +48,4 @@ assets/.env
 # Stray test output
 test_out*.txt
 test_log.txt
+tool/store_screenshots/out/

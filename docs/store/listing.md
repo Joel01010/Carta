@@ -75,26 +75,35 @@ Questions or feedback? Write to us at joel010.alfred@gmail.com.
 - Website (optional): link to the published privacy policy host if you have no site.
 - Privacy policy URL (required): the published page from `docs/legal/` (same as `PRIVACY_POLICY_URL` in the app's `assets/.env`).
 
-## Screenshots to capture
+## Screenshots
 
-Play needs 2 to 8 phone screenshots, PNG or JPEG, 16:9 or 9:16, each side between
-320 and 3840 px (a modern phone's native portrait screenshot fits). Take them on a
-real phone running the internal-testing build, signed in to a test account with
-realistic data. Hide the debug banner (release build), set the clock to a clean
-time, and make sure the status bar shows good signal and battery.
+Seven phone screenshots are ready in `docs/store/screenshots/`. Each is 1080x1920 (9:16),
+24-bit PNG with no transparency, which is what Play asks for (2 to 8 per device type). They show
+the real app screens, drawn by the app's own widgets, with sample data for one story: a chill
+Saturday evening in Indiranagar under ₹1500.
 
-1. **Login**: the login screen with the Carta wordmark, email/password fields and
-   "Continue as Guest".
-2. **Chat with a generated itinerary**: the home chat after a request such as
-   "chill evening in [your city] under ₹1500", with the itinerary bottom sheet open
-   showing the stops, times and the total cost estimate, plus Save Plan / Regenerate.
-3. **My Plan timeline**: a saved plan on the My Plan tab with the timeline of stops.
-4. **Wallet**: the Wallet tab with a few bookings in different states (pending,
-   confirmed, cancelled).
-5. **Settings**: the Settings screen showing the account, privacy policy, sign out and
-   delete-account options (good for showing users they stay in control).
-6. *(Optional)* **Onboarding**: city, cuisine and event-type preferences with the
-   budget slider.
+| Order | File | Screen |
+|---|---|---|
+| 1 | `01-plan-from-chat.png` | Chat with the generated plan sheet open: stops, times, total, Save Plan and Regenerate |
+| 2 | `02-chat.png` | The chat conversation that produced the plan |
+| 3 | `03-my-plan.png` | My Plan tab with the saved plan's timeline |
+| 4 | `04-wallet.png` | Wallet with confirmed, pending and cancelled bookings |
+| 5 | `05-preferences.png` | Onboarding: city, cuisines and event types |
+| 6 | `06-sign-in.png` | Sign in, with "Continue as Guest" |
+| 7 | `07-settings.png` | Settings: privacy policy, sign out and delete account |
 
-Tips: use the same city and test account across all shots so they tell one story,
-and do not add device frames or text claims that the app does not support.
+Upload them in this order; the first three are the ones most people see.
+
+To make them again after a UI change, run this from `UI/event-planner-master/mosaic`:
+
+```
+flutter test tool/store_screenshots
+```
+
+It writes the PNGs to `tool/store_screenshots/out/` (git-ignored). Copy them into
+`docs/store/screenshots/` with the names above, converting to RGB with no alpha, for example
+`magick in.png -alpha off out.png`. The sample data and the screens are in
+`tool/store_screenshots/store_screenshots_test.dart`.
+
+If you'd rather use shots from a real phone, take them on the internal-testing build with a
+test account, the same city across all of them, and no device frames or claims the app doesn't support.

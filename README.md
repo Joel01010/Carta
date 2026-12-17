@@ -157,7 +157,7 @@ flutter run
    ```
 4. Upload `build/app/outputs/bundle/release/app-release.aab` to Play Console and enable **Play App Signing**, so a lost upload key can be reset.
 
-See [`docs/PLAY_STORE_RELEASE_PLAN.md`](docs/PLAY_STORE_RELEASE_PLAN.md) for the full checklist, [`docs/PLAY_DATA_SAFETY.md`](docs/PLAY_DATA_SAFETY.md) for the Data safety form, and [`docs/legal/`](docs/legal/) for the privacy policy and account deletion pages.
+See [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md) for the steps left before the upload, [`docs/PLAY_STORE_RELEASE_PLAN.md`](docs/PLAY_STORE_RELEASE_PLAN.md) for the full plan, [`docs/PLAY_DATA_SAFETY.md`](docs/PLAY_DATA_SAFETY.md) for the Data safety form, and [`docs/legal/`](docs/legal/) for the privacy policy and account deletion pages.
 
 ### App Flow
 

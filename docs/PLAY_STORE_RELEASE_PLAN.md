@@ -38,6 +38,10 @@ Also done (second pass): original app icon (adaptive + themed, iOS, web), Play i
 `.nojekyll` for GitHub Pages, and a CI workflow (`tools/ci/ci.yml`) that builds the release app and the signed bundle.
 
 **Still on you** (each needs your accounts or a permission this session doesn't have):
+
+> Updated list: [`docs/RELEASE_CHECKLIST.md`](RELEASE_CHECKLIST.md) has these steps in order, with the database
+> recommendation, and replaces the list below. Store screenshots are now ready in `docs/store/screenshots/`.
+
 1. **Rotate the `AUTH_TOKEN` that was committed in `.mcp.json`.** The repo is public, so it is exposed in git history.
 2. **Turn on GitHub Pages:** repo Settings → Pages → Deploy from a branch → `claude/relaxed-planck-6d0dw2`, folder `/docs`
    (switch to `main` after merging). Then check https://joel01010.github.io/Carta/legal/privacy-policy.html loads.

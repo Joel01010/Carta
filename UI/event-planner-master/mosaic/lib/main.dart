@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -17,6 +18,14 @@ import 'services/account_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Fonts ship inside the app (assets/google_fonts), so the release build never
+  // fetches them from Google's servers: works offline and sends no extra data.
+  GoogleFonts.config.allowRuntimeFetching = false;
+  LicenseRegistry.addLicense(() async* {
+    final license = await rootBundle.loadString('assets/google_fonts/OFL.txt');
+    yield LicenseEntryWithLineBreaks(['google_fonts'], license);
+  });
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -38,7 +47,8 @@ void main() async {
   }
 
   // Initialise Supabase (required for auth)
-  if (AppConfig.supabaseUrl.isNotEmpty && AppConfig.supabaseAnonKey.isNotEmpty) {
+  if (AppConfig.supabaseUrl.isNotEmpty &&
+      AppConfig.supabaseAnonKey.isNotEmpty) {
     try {
       await initSupabase();
     } catch (e) {
@@ -119,7 +129,9 @@ String? _safeCurrentUserId() {
 
 bool _metadataOnboarded() {
   try {
-    return supabase.auth.currentUser?.userMetadata?[AppConfig.onboardedMetadataKey] == true;
+    return supabase
+            .auth.currentUser?.userMetadata?[AppConfig.onboardedMetadataKey] ==
+        true;
   } catch (_) {
     return false;
   }
@@ -229,7 +241,8 @@ class _AuthGateState extends State<_AuthGate> {
     if (!_ready) {
       return const Scaffold(
         backgroundColor: AppColors.background,
-        body: Center(child: CircularProgressIndicator(color: AppColors.neonBlue)),
+        body:
+            Center(child: CircularProgressIndicator(color: AppColors.neonBlue)),
       );
     }
 
@@ -239,7 +252,7 @@ class _AuthGateState extends State<_AuthGate> {
       case AuthStep.onboarding:
         return OnboardingScreen(onComplete: _onOnboardingComplete);
       case AuthStep.main:
-        return const _MainShell();
+        return const MainShell();
       case AuthStep.offline:
         return ConnectionErrorScreen(
           onRetry: _retry,
@@ -252,7 +265,8 @@ class _AuthGateState extends State<_AuthGate> {
 /// Shown when a signed-in user's profile can't be checked (no connection)
 /// and there is no offline record that onboarding was completed.
 class ConnectionErrorScreen extends StatelessWidget {
-  const ConnectionErrorScreen({super.key, required this.onRetry, this.onSignOut});
+  const ConnectionErrorScreen(
+      {super.key, required this.onRetry, this.onSignOut});
 
   final VoidCallback onRetry;
   final VoidCallback? onSignOut;
@@ -266,12 +280,15 @@ class ConnectionErrorScreen extends StatelessWidget {
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(32),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.wifi_off_rounded, color: AppColors.textSecondary, size: 48),
+              const Icon(Icons.wifi_off_rounded,
+                  color: AppColors.textSecondary, size: 48),
               const SizedBox(height: 16),
               Text('No connection',
                   textAlign: TextAlign.center,
                   style: GoogleFonts.outfit(
-                      color: AppColors.textPrimary, fontSize: 20, fontWeight: FontWeight.w700)),
+                      color: AppColors.textPrimary,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
               Text(
                 'Carta needs an internet connection to finish setting up your profile. '
@@ -284,7 +301,8 @@ class ConnectionErrorScreen extends StatelessWidget {
               ElevatedButton.icon(
                 onPressed: onRetry,
                 icon: const Icon(Icons.refresh_rounded),
-                label: Text('Try again', style: GoogleFonts.outfit(fontWeight: FontWeight.w600)),
+                label: Text('Try again',
+                    style: GoogleFonts.outfit(fontWeight: FontWeight.w600)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.neonBlue,
                   foregroundColor: Colors.black,
@@ -296,7 +314,8 @@ class ConnectionErrorScreen extends StatelessWidget {
                 TextButton(
                   onPressed: onSignOut,
                   child: Text('Sign out',
-                      style: GoogleFonts.outfit(color: AppColors.textSecondary)),
+                      style:
+                          GoogleFonts.outfit(color: AppColors.textSecondary)),
                 ),
               ],
             ]),
@@ -320,12 +339,15 @@ class _ConfigErrorScreen extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(32),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.cloud_off_rounded, color: AppColors.statusCancelled, size: 48),
+              const Icon(Icons.cloud_off_rounded,
+                  color: AppColors.statusCancelled, size: 48),
               const SizedBox(height: 16),
               Text('Carta can\'t connect',
                   textAlign: TextAlign.center,
                   style: GoogleFonts.outfit(
-                      color: AppColors.textPrimary, fontSize: 20, fontWeight: FontWeight.w700)),
+                      color: AppColors.textPrimary,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
               Text(
                 'This version of the app is not configured correctly. '
@@ -343,30 +365,37 @@ class _ConfigErrorScreen extends StatelessWidget {
 }
 
 /// Bottom-nav tab shell with Chat, Plan, Wallet tabs.
-class _MainShell extends StatefulWidget {
-  const _MainShell();
+class MainShell extends StatefulWidget {
+  const MainShell(
+      {super.key, this.screens = _defaultScreens, this.initialTab = 0});
 
-  @override
-  State<_MainShell> createState() => _MainShellState();
-}
-
-class _MainShellState extends State<_MainShell> {
-  int _tab = 0;
-
-  static const _screens = [
+  static const _defaultScreens = <Widget>[
     HomeScreen(),
     PlanScreen(),
     WalletScreen(),
   ];
 
+  /// The Chat, My Plan and Wallet tabs, in that order. Injectable for tests and
+  /// the store screenshot generator (tool/store_screenshots).
+  final List<Widget> screens;
+  final int initialTab;
+
+  @override
+  State<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends State<MainShell> {
+  late int _tab = widget.initialTab;
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(index: _tab, children: _screens),
+      body: IndexedStack(index: _tab, children: widget.screens),
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
           color: AppColors.surface,
-          border: Border(top: BorderSide(color: AppColors.surfaceBorder, width: 1)),
+          border:
+              Border(top: BorderSide(color: AppColors.surfaceBorder, width: 1)),
         ),
         child: BottomNavigationBar(
           currentIndex: _tab,
@@ -375,12 +404,17 @@ class _MainShellState extends State<_MainShell> {
           selectedItemColor: AppColors.neonBlue,
           unselectedItemColor: AppColors.textSecondary,
           type: BottomNavigationBarType.fixed,
-          selectedLabelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+          selectedLabelStyle:
+              const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
           unselectedLabelStyle: const TextStyle(fontSize: 11),
           items: const [
-            BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_rounded), label: 'Chat'),
-            BottomNavigationBarItem(icon: Icon(Icons.map_rounded), label: 'My Plan'),
-            BottomNavigationBarItem(icon: Icon(Icons.account_balance_wallet_rounded), label: 'Wallet'),
+            BottomNavigationBarItem(
+                icon: Icon(Icons.chat_bubble_rounded), label: 'Chat'),
+            BottomNavigationBarItem(
+                icon: Icon(Icons.map_rounded), label: 'My Plan'),
+            BottomNavigationBarItem(
+                icon: Icon(Icons.account_balance_wallet_rounded),
+                label: 'Wallet'),
           ],
         ),
       ),
