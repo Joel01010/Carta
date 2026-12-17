@@ -5,6 +5,9 @@ All queries are wrapped in try/except to prevent DB errors from crashing the app
 
 from __future__ import annotations
 
+import re
+import uuid
+from datetime import datetime, timezone
 from typing import Any
 
 from app.db.supabase_client import get_supabase_client
@@ -124,6 +127,170 @@ def get_stops_for_itinerary(itinerary_id: str) -> list[dict]:
     except Exception as exc:
         logger.error("get_stops_for_itinerary error: %s", exc)
         return []
+
+
+def get_stop_for_user(stop_id: str, user_id: str) -> dict | None:
+    """Return the itinerary_stops row ``stop_id`` if its itinerary belongs to
+    ``user_id``; None if it doesn't exist, isn't theirs, or the id is invalid.
+
+    The service client bypasses RLS, so ownership is checked here.
+    """
+    try:
+        uuid.UUID(str(stop_id))
+    except ValueError:
+        return None
+    try:
+        sb = get_supabase_client()
+        if sb is None:
+            return None
+        stops = sb.table("itinerary_stops").select("*").eq("id", stop_id).execute()
+        if not stops.data:
+            return None
+        stop = stops.data[0]
+        itins = (
+            sb.table("itineraries")
+            .select("id, user_id")
+            .eq("id", stop.get("itinerary_id"))
+            .execute()
+        )
+        if not itins.data or str(itins.data[0].get("user_id", "")).lower() != user_id.lower():
+            return None
+        return stop
+    except Exception as exc:
+        logger.error("get_stop_for_user error: %s", exc)
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Stop ratings (POST /api/rate)
+# ---------------------------------------------------------------------------
+
+def record_stop_rating(user_id: str, stop_id: str, rating: str) -> bool:
+    """Upsert the user's 'liked' / 'skipped' rating for a stop. True on success."""
+    try:
+        sb = get_supabase_client()
+        if sb is None:
+            return False
+        sb.table("stop_ratings").upsert(
+            {
+                "user_id": user_id,
+                "itinerary_stop_id": stop_id,
+                "rating": rating,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            },
+            on_conflict="user_id,itinerary_stop_id",
+        ).execute()
+        return True
+    except Exception as exc:
+        logger.error("record_stop_rating error: %s", exc)
+        return False
+
+
+# Keyword → preference label. Labels match the onboarding chips so learned
+# preferences look like chosen ones; event labels are keys of
+# event_search.PREDICTHQ_CATEGORY_MAP (matched case-insensitively there).
+_CUISINE_KEYWORDS: list[tuple[str, str]] = [
+    ("biryani", "Biryani"),
+    ("south indian", "South Indian"), ("dosa", "South Indian"), ("idli", "South Indian"),
+    ("chettinad", "South Indian"),
+    ("north indian", "North Indian"), ("punjabi", "North Indian"), ("tandoor", "North Indian"),
+    ("chinese", "Chinese"), ("szechuan", "Chinese"), ("dim sum", "Chinese"),
+    ("italian", "Italian"), ("pizza", "Italian"), ("pasta", "Italian"),
+    ("street food", "Street Food"), ("chaat", "Street Food"),
+    ("seafood", "Seafood"), ("fish", "Seafood"), ("prawn", "Seafood"),
+    ("dessert", "Desserts"), ("ice cream", "Desserts"), ("bakery", "Desserts"),
+    ("japanese", "Japanese"), ("sushi", "Japanese"), ("ramen", "Japanese"),
+    ("thai", "Thai"), ("korean", "Korean"), ("mexican", "Mexican"),
+    ("continental", "Continental"), ("burger", "Burgers"), ("cafe", "Cafe"), ("café", "Cafe"),
+    ("coffee", "Cafe"),
+]
+_EVENT_KEYWORDS: list[tuple[str, str]] = [
+    ("concert", "Concerts"), ("live music", "Concerts"), ("gig", "Concerts"),
+    ("jazz", "Concerts"), ("music", "Concerts"),
+    ("festival", "Festivals"), ("carnival", "Festivals"), ("fest", "Festivals"),
+    ("theatre", "Theatre"), ("theater", "Theatre"), ("drama", "Theatre"), ("play", "Theatre"),
+    ("stand-up", "Stand-up"), ("standup", "Stand-up"), ("stand up", "Stand-up"),
+    ("comedy", "Stand-up"),
+    ("sports", "Sports"), ("match", "Sports"), ("cricket", "Sports"), ("football", "Sports"),
+    ("stadium", "Sports"),
+    ("exhibition", "Exhibitions"), ("expo", "Exhibitions"), ("gallery", "Exhibitions"),
+    ("museum", "Exhibitions"), ("art", "Exhibitions"),
+    ("workshop", "Workshops"), ("masterclass", "Workshops"),
+    ("nightlife", "Nightlife"), ("club", "Nightlife"), ("dj", "Nightlife"),
+]
+_MAX_PREFERENCES = 20
+
+
+def _match_keyword(text: str, table: list[tuple[str, str]]) -> str | None:
+    for keyword, label in table:
+        if re.search(rf"(?<!\w){re.escape(keyword)}(?!\w)", text):
+            return label
+    return None
+
+
+def _with_label(values: list[str], label: str) -> list[str] | None:
+    """``values`` plus ``label`` (case-insensitive dedupe), or None if unchanged."""
+    if any(v.lower() == label.lower() for v in values) or len(values) >= _MAX_PREFERENCES:
+        return None
+    return [*values, label]
+
+
+def preference_updates_for_rating(profile: dict, stop: dict, rating: str) -> dict[str, list[str]]:
+    """Profile fields to update after the user rated ``stop``.
+
+    A 'liked' meal / drinks stop adds the cuisine it matches (name, then
+    notes) to preferred_cuisines; a 'liked' event adds its category to
+    liked_event_types; a liked drinks stop also counts as Nightlife.
+    'skipped' only gets recorded (stop_ratings) and changes no preference.
+    Returns {} when nothing changes.
+    """
+    if rating != "liked":
+        return {}
+    text = f"{stop.get('name') or ''} {stop.get('notes') or ''}".lower()
+    stop_type = str(stop.get("stop_type") or "")
+    cuisines = list(profile.get("preferred_cuisines") or [])
+    event_types = list(profile.get("liked_event_types") or [])
+    updates: dict[str, list[str]] = {}
+
+    if stop_type in ("meal", "drinks"):
+        label = _match_keyword(text, _CUISINE_KEYWORDS)
+        new = _with_label(cuisines, label) if label else None
+        if new is not None:
+            updates["preferred_cuisines"] = new
+    if stop_type == "event":
+        label = _match_keyword(text, _EVENT_KEYWORDS)
+        new = _with_label(event_types, label) if label else None
+        if new is not None:
+            updates["liked_event_types"] = new
+    if stop_type == "drinks":
+        new = _with_label(event_types, "Nightlife")
+        if new is not None:
+            updates["liked_event_types"] = new
+    return updates
+
+
+def apply_stop_rating(user_id: str, stop_id: str, rating: str) -> str:
+    """Record a rating and learn from it.
+
+    Returns "not_found" if the stop doesn't exist or isn't the user's,
+    "ok" if the rating was recorded and/or the profile updated, and
+    "failed" if nothing could be stored.
+    """
+    stop = get_stop_for_user(stop_id, user_id)
+    if stop is None:
+        return "not_found"
+
+    recorded = record_stop_rating(user_id, stop_id, rating)
+
+    learned = False
+    profile = get_user_profile(user_id)
+    if profile:
+        updates = preference_updates_for_rating(profile, stop, rating)
+        if updates:
+            learned = update_user_profile(user_id, updates) is not None
+            logger.info("Learned from rating for %s: %s", user_id[:8], updates)
+
+    return "ok" if (recorded or learned) else "failed"
 
 
 # ---------------------------------------------------------------------------

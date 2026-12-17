@@ -7,12 +7,13 @@ Returns empty list on failure — never prevents the planner from running.
 from __future__ import annotations
 
 import asyncio
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 import httpx
 
 from app.config import get_settings
-from app.graph.state import GraphState, EventResult, get_city_coords
+from app.graph.state import IST, GraphState, EventResult, get_city_coords
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -33,7 +34,39 @@ PREDICTHQ_CATEGORY_MAP: dict[str, str] = {
     "stand-up": "performing-arts",
     "workshops": "conferences",
     "nightlife": "concerts",
+    "stand up": "performing-arts",
+    "standup": "performing-arts",
+    "comedy": "performing-arts",
+    "music festivals": "festivals",
 }
+DEFAULT_PREDICTHQ_CATEGORIES = "concerts,festivals,performing-arts,sports"
+
+
+def _predicthq_categories(liked_types: list[str]) -> str:
+    """Map profile event types to valid PredictHQ categories.
+
+    Unknown values are dropped — passing them through made PredictHQ reject
+    the whole request (400), losing every event.
+    """
+    cats: list[str] = []
+    for t in liked_types or []:
+        cat = PREDICTHQ_CATEGORY_MAP.get(str(t).strip().lower())
+        if cat and cat not in cats:
+            cats.append(cat)
+    return ",".join(cats) if cats else DEFAULT_PREDICTHQ_CATEGORIES
+
+
+def _ist_day_bounds_utc(date_str: str) -> tuple[str, str]:
+    """UTC timestamps covering the whole India-time day ``date_str``."""
+    d = date.fromisoformat(date_str)
+    start = datetime.combine(d, time(0, 0), tzinfo=IST).astimezone(timezone.utc)
+    end = start + timedelta(days=1) - timedelta(seconds=1)
+    fmt = "%Y-%m-%dT%H:%M:%SZ"
+    return start.strftime(fmt), end.strftime(fmt)
+
+
+async def _no_results() -> list[dict[str, Any]]:
+    return []
 
 
 # ---------------------------------------------------------------------------
@@ -47,16 +80,16 @@ async def _fetch_predicthq(
     lng: float,
     date_str: str,
     liked_types: list[str],
+    radius_km: float = 15.0,
 ) -> list[dict[str, Any]]:
-    """Fetch events from PredictHQ API."""
-    categories = ",".join(
-        PREDICTHQ_CATEGORY_MAP.get(t.lower(), t) for t in liked_types
-    ) if liked_types else "concerts,festivals,performing-arts,sports"
+    """Fetch events from PredictHQ API (whole India-time day)."""
+    categories = _predicthq_categories(liked_types)
 
     params: dict[str, Any] = {
-        "within": f"15km@{lat},{lng}",
-        "start.gte": date_str,
-        "start.lte": date_str,
+        "within": f"{radius_km:g}km@{lat},{lng}",
+        "start.gte": f"{date_str}T00:00:00",
+        "start.lte": f"{date_str}T23:59:59",
+        "start.tz": "Asia/Kolkata",
         "category": categories,
         "rank_level": "3,4,5",
         "limit": 8,
@@ -114,15 +147,17 @@ async def _fetch_ticketmaster(
     lat: float,
     lng: float,
     date_str: str,
+    radius_km: float = 15.0,
 ) -> list[dict[str, Any]]:
-    """Fetch events from Ticketmaster Discovery API."""
+    """Fetch events from Ticketmaster Discovery API (whole India-time day)."""
+    start_utc, end_utc = _ist_day_bounds_utc(date_str)
     params: dict[str, Any] = {
         "apikey": api_key,
         "latlong": f"{lat},{lng}",
-        "radius": 15,
+        "radius": int(round(radius_km)),
         "unit": "km",
-        "startDateTime": f"{date_str}T00:00:00Z",
-        "endDateTime": f"{date_str}T23:59:59Z",
+        "startDateTime": start_utc,
+        "endDateTime": end_utc,
         "countryCode": "IN",
         "size": 5,
     }
@@ -152,8 +187,8 @@ async def _fetch_ticketmaster(
             local_time = dates.get("localTime", "00:00:00")
             start_time = f"{local_date}T{local_time}"
 
-            price_ranges = ev.get("priceRanges", [])
-            price = int(price_ranges[0].get("min", 0)) if price_ranges else 0
+            price_ranges = ev.get("priceRanges") or []
+            price = int(float(price_ranges[0].get("min") or 0)) if price_ranges else 0
 
             results.append({
                 "id": str(ev.get("id", "")),
@@ -196,15 +231,20 @@ async def event_search(state: GraphState) -> dict:
         logger.warning("event_search called without parsed_intent; returning empty.")
         return {"events": []}
 
-    liked_types: list[str] = profile.get("liked_event_types", [])
+    # Event types the user asked for in this message come first.
+    liked_types: list[str] = list(intent.mentioned_event_types or []) + list(
+        profile.get("liked_event_types") or []
+    )
     date_str: str = intent.parsed_date
 
-    # Get coordinates from detected city or profile
-    city = intent.detected_city if intent.detected_city else profile.get("city", "Chennai")
-    default_lat, default_lng = get_city_coords(city)
-
-    lat: float = float(profile.get("home_lat") or default_lat)
-    lng: float = float(profile.get("home_lng") or default_lng)
+    # Centre on the requested area (resolved by intent_parser), else the city.
+    city = intent.detected_city or profile.get("city") or "Chennai"
+    center = state.get("search_center") or {}
+    if center.get("lat") is not None and center.get("lng") is not None:
+        lat, lng = float(center["lat"]), float(center["lng"])
+    else:
+        lat, lng = get_city_coords(city)
+    radius_km = float(center.get("radius_km") or profile.get("max_distance_km") or 15.0)
 
     try:
         tasks = []
@@ -212,17 +252,21 @@ async def event_search(state: GraphState) -> dict:
         async with httpx.AsyncClient(timeout=15.0) as client:
             # Only call PredictHQ if key is configured
             if settings.predicthq_api_key:
-                tasks.append(_fetch_predicthq(client, settings.predicthq_api_key, lat, lng, date_str, liked_types))
+                tasks.append(_fetch_predicthq(
+                    client, settings.predicthq_api_key, lat, lng, date_str, liked_types, radius_km
+                ))
             else:
                 logger.info("PredictHQ key not set — skipping.")
-                tasks.append(asyncio.coroutine(lambda: [])())
+                tasks.append(_no_results())
 
             # Only call Ticketmaster if key is configured
             if settings.ticketmaster_api_key:
-                tasks.append(_fetch_ticketmaster(client, settings.ticketmaster_api_key, lat, lng, date_str))
+                tasks.append(_fetch_ticketmaster(
+                    client, settings.ticketmaster_api_key, lat, lng, date_str, radius_km
+                ))
             else:
                 logger.info("Ticketmaster key not set — skipping.")
-                tasks.append(asyncio.coroutine(lambda: [])())
+                tasks.append(_no_results())
 
             results = await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -243,7 +287,7 @@ async def event_search(state: GraphState) -> dict:
     seen: set[str] = set()
     deduped: list[dict[str, Any]] = []
     for ev in combined:
-        key = ev["name"].lower()[:20]
+        key = str(ev.get("name", "")).lower()[:20]
         if key not in seen:
             seen.add(key)
             deduped.append(ev)

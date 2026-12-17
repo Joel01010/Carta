@@ -16,6 +16,8 @@ Key contract:
 
 from __future__ import annotations
 
+import json
+import re
 import traceback
 
 from fastapi import APIRouter, Depends, Request
@@ -40,10 +42,10 @@ from app.api.schemas import (
 )
 from app.graph.graph import carta_graph
 from app.db.queries import (
+    apply_stop_rating,
     create_ai_report,
     delete_user_account,
     get_user_profile,
-    update_user_profile,
 )
 from app.utils.logger import get_logger, generate_request_id, hash_message, sanitize_input
 from app.utils.cache import get_cached_response, set_cached_response
@@ -66,6 +68,46 @@ _RATE_LIMITED_REPLY = "You're sending messages too quickly. Please wait a moment
 # POST /api/chat
 # --------------------------------------------------------------------------
 
+_REGENERATE_RE = re.compile(r"^\s*regenerate\b", re.IGNORECASE)
+_PREVIOUS_ITINERARY_MAX_BYTES = 20_000
+
+
+def _is_regenerate(request: ChatRequest, message: str) -> bool:
+    """Regenerate = explicit flag, or the app's canned "Regenerate this plan…"
+    text (older app builds send only the text)."""
+    return bool(request.regenerate) or bool(_REGENERATE_RE.match(message))
+
+
+def _clean_previous_itinerary(previous: dict | None) -> dict | None:
+    """Ignore malformed / oversized previous itineraries (untrusted input)."""
+    if not isinstance(previous, dict) or not isinstance(previous.get("stops", []), list):
+        return None
+    try:
+        if len(json.dumps(previous, default=str)) > _PREVIOUS_ITINERARY_MAX_BYTES:
+            return None
+    except (TypeError, ValueError):
+        return None
+    return previous
+
+
+def _request_context(intent, center: dict | None) -> dict | None:
+    if intent is None:
+        return None
+    ctx = {
+        "city": intent.detected_city,
+        "area": intent.area or None,
+        "mood": intent.mood or None,
+        "budget": intent.parsed_budget,
+        "time_of_day": intent.parsed_time_of_day,
+        "date": intent.parsed_date,
+        "constraints": list(intent.parsed_constraints),
+    }
+    if center and center.get("precise"):
+        ctx["center_lat"] = center.get("lat")
+        ctx["center_lng"] = center.get("lng")
+    return ctx
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def chat(
     request: ChatRequest,
@@ -76,6 +118,9 @@ async def chat(
 
     Always returns HTTP 200 with {"reply": str, "itinerary": obj|null}.
     Never returns 500. ``request.user_id`` is ignored.
+
+    * ``previous_itinerary`` — the plan on screen; follow-up messages modify it.
+    * ``regenerate`` — bypass the cache and build a different plan.
     """
     request_id = generate_request_id()
 
@@ -102,17 +147,22 @@ async def chat(
         logger.warning("[%s] Rate limited user=%s", request_id, user_id[:8])
         return ChatResponse(reply=_RATE_LIMITED_REPLY, itinerary=None)
 
-    # Check cache
-    cached = get_cached_response(user_id, message)
-    if cached:
-        logger.info("[%s] Returning cached response", request_id)
-        return cached
+    previous = _clean_previous_itinerary(request.previous_itinerary)
+    regenerate = _is_regenerate(request, message)
+
+    # Check cache — never for Regenerate (same text, wants a new plan).
+    # The previous itinerary is part of the key: "make it cheaper" depends on it.
+    if not regenerate:
+        cached = get_cached_response(user_id, message, previous)
+        if cached:
+            logger.info("[%s] Returning cached response", request_id)
+            return cached
 
     # Sanitize input
     clean_message = sanitize_input(message)
 
     # Fetch user profile — if not found, create a minimal default
-    profile = get_user_profile(user_id)
+    profile = await run_in_threadpool(get_user_profile, user_id)
     if not profile:
         logger.info("[%s] No profile for user %s, using defaults", request_id, user_id[:8])
         profile = {
@@ -132,8 +182,10 @@ async def chat(
         "user_id": user_id,
         "user_message": clean_message,
         "user_profile": profile,
-        "previous_itinerary": request.previous_itinerary,
+        "previous_itinerary": previous,
+        "regenerate": regenerate,
         "parsed_intent": None,
+        "search_center": None,
         "events": [],
         "places": [],
         "itinerary": None,
@@ -175,6 +227,9 @@ async def chat(
                     )
                     for s in itin.stops
                 ],
+                request_context=_request_context(
+                    result.get("parsed_intent"), result.get("search_center")
+                ),
             )
         except Exception as exc:
             logger.error("[%s] Error building itinerary response: %s", request_id, exc)
@@ -183,10 +238,11 @@ async def chat(
 
     response = ChatResponse(reply=reply, itinerary=itinerary_resp)
 
-    # Cache the response
-    set_cached_response(user_id, message, response)
+    # Cache only real plans — caching an error would replay it on every retry.
+    if itinerary_resp is not None:
+        set_cached_response(user_id, message, response, previous)
 
-    logger.info("[%s] Response sent, itinerary=%s", request_id, itinerary_resp is not None)
+    logger.info("[%s] Response sent, itinerary=%s regenerate=%s", request_id, itinerary_resp is not None, regenerate)
     return response
 
 
@@ -196,32 +252,29 @@ async def chat(
 
 @router.post("/rate", response_model=RateResponse)
 async def rate_stop(request: RateRequest, user_id: str = Depends(get_current_user_id)):
-    """Rate a stop as 'liked' or 'skipped' — feeds the profile updater.
+    """Rate one of the user's saved stops as 'liked' or 'skipped'.
 
-    ``request.user_id`` is ignored.
+    The rating is stored in stop_ratings; a 'liked' stop's cuisine / event
+    category is added to the user's preferences, which the planner uses for
+    future plans. The stop must belong to one of the caller's itineraries
+    (404 otherwise). ``request.user_id`` is ignored.
     """
+    if not request.stop_id or not request.rating:
+        return JSONResponse(status_code=400, content={"error": "stop_id and rating are required."})
     try:
-        profile = get_user_profile(user_id)
-        if not profile:
-            return JSONResponse(status_code=404, content={"error": "User profile not found."})
-
-        cuisines: list[str] = list(profile.get("preferred_cuisines") or [])
-        event_types: list[str] = list(profile.get("liked_event_types") or [])
-
-        update_user_profile(
-            user_id,
-            {
-                "preferred_cuisines": cuisines,
-                "liked_event_types": event_types,
-            },
+        outcome = await run_in_threadpool(
+            apply_stop_rating, user_id, request.stop_id, request.rating
         )
+        if outcome == "not_found":
+            return JSONResponse(status_code=404, content={"error": "Stop not found."})
         logger.info(
-            "Recorded rating '%s' for stop %s (user %s)",
+            "Recorded rating '%s' for stop %s (user %s): %s",
             request.rating,
             request.stop_id,
             user_id[:8],
+            outcome,
         )
-        return RateResponse(success=True)
+        return RateResponse(success=outcome == "ok")
 
     except Exception as exc:
         logger.error("Rate endpoint error: %s", exc)

@@ -8,7 +8,7 @@
 -- -------------------------------------------------------------------------
 CREATE TYPE stop_type_enum AS ENUM ('meal', 'event', 'drinks', 'fuel');
 CREATE TYPE place_type_enum AS ENUM ('restaurant', 'attraction', 'fuel');
-CREATE TYPE place_source_enum AS ENUM ('google_maps', 'serper');
+CREATE TYPE place_source_enum AS ENUM ('google_maps', 'serper', 'overpass');
 CREATE TYPE booking_status_enum AS ENUM ('confirmed', 'pending', 'cancelled');
 
 -- -------------------------------------------------------------------------
@@ -39,6 +39,10 @@ CREATE TABLE itineraries (
     total_cost_estimate INTEGER DEFAULT 0,
     title               TEXT NOT NULL,
     summary             TEXT,
+    -- true only for plans the user saved with "Save Plan" (client insert).
+    -- The backend planner also stores every generated itinerary (saved=false);
+    -- only saved plans are synced to the device and shown under My Plan.
+    saved               BOOLEAN NOT NULL DEFAULT false,
     created_at          TIMESTAMPTZ DEFAULT now()
 );
 CREATE INDEX idx_itineraries_user_date ON itineraries(user_id, date);
@@ -90,6 +94,19 @@ CREATE TABLE booking_status (
     updated_at          TIMESTAMPTZ DEFAULT now()
 );
 CREATE INDEX idx_booking_user ON booking_status(user_id, created_at);
+CREATE INDEX idx_booking_stop ON booking_status(itinerary_stop_id);
+
+-- stop_ratings (POST /api/rate: one rating per user per stop, written by the backend)
+CREATE TABLE stop_ratings (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id             UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    itinerary_stop_id   UUID NOT NULL REFERENCES itinerary_stops(id) ON DELETE CASCADE,
+    rating              TEXT NOT NULL CHECK (rating IN ('liked', 'skipped')),
+    created_at          TIMESTAMPTZ DEFAULT now(),
+    updated_at          TIMESTAMPTZ DEFAULT now(),
+    UNIQUE(user_id, itinerary_stop_id)
+);
+CREATE INDEX idx_stop_ratings_stop ON stop_ratings(itinerary_stop_id);
 
 -- -------------------------------------------------------------------------
 -- 3. Row Level Security (RLS)
@@ -99,6 +116,7 @@ ALTER TABLE itineraries     ENABLE ROW LEVEL SECURITY;
 ALTER TABLE itinerary_stops ENABLE ROW LEVEL SECURITY;
 ALTER TABLE cached_places   ENABLE ROW LEVEL SECURITY;
 ALTER TABLE booking_status  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE stop_ratings    ENABLE ROW LEVEL SECURITY;
 
 -- user_profiles
 CREATE POLICY "Users can view own profile"
@@ -114,6 +132,10 @@ CREATE POLICY "Users can view own itineraries"
 -- The backend uses the service role, which bypasses RLS; client inserts must be the user's own.
 CREATE POLICY "Users can insert own itineraries"
     ON itineraries FOR INSERT WITH CHECK (user_id = auth.uid());
+-- Lets the user delete a saved plan (stops and bookings go with it via
+-- ON DELETE CASCADE) and lets the app roll back a half-saved plan.
+CREATE POLICY "Users can delete own itineraries"
+    ON itineraries FOR DELETE USING (user_id = auth.uid());
 
 -- itinerary_stops (access through parent itinerary ownership)
 CREATE POLICY "Users can view own stops"
@@ -145,6 +167,10 @@ CREATE POLICY "Users can insert own bookings"
         )
     );
 
+-- stop_ratings: readable by the owner; written only by the backend (service role).
+CREATE POLICY "Users can view own stop ratings"
+    ON stop_ratings FOR SELECT USING (user_id = auth.uid());
+
 -- -------------------------------------------------------------------------
 -- 4. AI content reports (Google Play AI-generated content policy)
 --    Idempotent: safe to run on an existing database.
@@ -164,6 +190,15 @@ CREATE INDEX IF NOT EXISTS idx_ai_reports_user ON ai_reports(user_id);
 CREATE INDEX IF NOT EXISTS idx_ai_reports_created ON ai_reports(created_at);
 ALTER TABLE ai_reports ENABLE ROW LEVEL SECURITY;
 
+-- -------------------------------------------------------------------------
+-- 5. PowerSync replication
+--    PowerSync streams changes from this publication. Without it nothing
+--    reaches the device (My Plan / Wallet stay empty when offline-first reads
+--    are used). Only the tables named in powersync_sync_rules.yaml are needed.
+-- -------------------------------------------------------------------------
+CREATE PUBLICATION powersync
+    FOR TABLE user_profiles, itineraries, itinerary_stops, booking_status;
+
 -- =========================================================================
--- Done! All 6 tables created with indexes and RLS.
+-- Done! All 7 tables created with indexes and RLS.
 -- =========================================================================

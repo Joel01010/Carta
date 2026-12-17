@@ -1,10 +1,19 @@
-"""Node 5: profile_updater — Learns from itinerary interactions.
+"""Node 5: profile_updater — Learns from what the user asks for.
 
-Inspects stops in the generated itinerary and nudges the user's
-preference arrays so future plans improve.
+When the user explicitly asks for a cuisine or event type ("biryani", "a
+stand-up show"), it is added to their saved preferences so future plans lean
+that way. Values are canonical names from the app's onboarding chips
+(state.CUISINE_VOCAB / EVENT_TYPE_VOCAB), so they show up as selected chips
+and map onto PredictHQ categories.
+
+It deliberately does NOT learn from the AI-generated stop names: substring
+matching on venue names produced junk ("art" in "Martini") and fed the
+model's own guesses back into the profile.
 """
 
 from __future__ import annotations
+
+import asyncio
 
 from app.graph.state import GraphState
 from app.db.queries import get_user_profile, update_user_profile
@@ -12,67 +21,51 @@ from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
+MAX_PREFERENCES = 12
+
+
+def _merge(existing: list[str], additions: list[str]) -> tuple[list[str], bool]:
+    merged = list(existing)
+    lowered = {str(v).strip().lower() for v in merged}
+    changed = False
+    for value in additions:
+        if value.lower() not in lowered and len(merged) < MAX_PREFERENCES:
+            merged.append(value)
+            lowered.add(value.lower())
+            changed = True
+    return merged, changed
+
 
 async def profile_updater(state: GraphState) -> dict:
-    """Update user profile preferences based on the generated itinerary.
+    """Add explicitly requested cuisines / event types to the user's profile.
 
-    Always runs last. Each stop type increments relevant cuisine/event
-    preferences. Catches its own exceptions — never blocks the pipeline.
+    Always runs last. Catches its own exceptions — never blocks the pipeline.
     """
     user_id = state.get("user_id")
-    itinerary = state.get("itinerary")
+    intent = state.get("parsed_intent")
 
-    if not user_id or not itinerary:
+    if not user_id or not intent or not state.get("itinerary"):
+        return {}
+    cuisines_new = list(intent.mentioned_cuisines or [])
+    events_new = list(intent.mentioned_event_types or [])
+    if not cuisines_new and not events_new:
         return {}
 
     try:
-        profile = get_user_profile(user_id)
+        # Supabase client is synchronous — keep it off the event loop.
+        profile = await asyncio.to_thread(get_user_profile, user_id)
         if not profile:
             logger.warning("profile_updater: no profile found for user %s", user_id[:8])
             return {}
 
-        cuisines: list[str] = list(profile.get("preferred_cuisines") or [])
-        event_types: list[str] = list(profile.get("liked_event_types") or [])
+        cuisines, c_changed = _merge(list(profile.get("preferred_cuisines") or []), cuisines_new)
+        event_types, e_changed = _merge(list(profile.get("liked_event_types") or []), events_new)
 
-        changed = False
-
-        for stop in itinerary.stops:
-            # Boost cuisine preferences based on meal/drinks stop names
-            if stop.stop_type in ("meal", "drinks"):
-                name_lower = stop.name.lower()
-                for cuisine_keyword in [
-                    "biryani", "south indian", "north indian", "chinese",
-                    "continental", "seafood", "street food", "desserts",
-                    "japanese", "italian", "mexican", "thai", "korean",
-                    "cafe", "bakery", "pizza", "burger",
-                ]:
-                    if cuisine_keyword in name_lower:
-                        if cuisine_keyword not in cuisines:
-                            cuisines.append(cuisine_keyword)
-                            changed = True
-                        break
-
-            # Boost event type preferences
-            if stop.stop_type == "event":
-                name_lower = stop.name.lower()
-                for event_keyword in [
-                    "music", "jazz", "rock", "comedy", "theatre", "theater",
-                    "art", "sports", "nightlife", "food festival", "workshop",
-                    "standup", "concert", "exhibition", "carnival",
-                ]:
-                    if event_keyword in name_lower:
-                        if event_keyword not in event_types:
-                            event_types.append(event_keyword)
-                            changed = True
-                        break
-
-        if changed:
-            update_user_profile(
+        if c_changed or e_changed:
+            await asyncio.to_thread(
+                update_user_profile,
                 user_id,
-                {
-                    "preferred_cuisines": cuisines,
-                    "liked_event_types": event_types,
-                },
+                {"preferred_cuisines": cuisines, "liked_event_types": event_types},
             )
             logger.info(
                 "Updated profile for %s — cuisines: %s, event_types: %s",

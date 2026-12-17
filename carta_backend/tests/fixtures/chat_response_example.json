@@ -1,0 +1,58 @@
+{
+  "reply": "I've mapped out your evening in Indiranagar, Bangalore for Saturday, 19 Dec: Nagarjuna → Stand-up Night at Fandom → Toit. All in, it comes to about ₹1349. That fits your ₹1500 budget. Want me to change anything?",
+  "itinerary": {
+    "title": "Chill Saturday in Indiranagar",
+    "date": "2026-12-19",
+    "total_cost_estimate": 1349,
+    "summary": "Andhra meals, stand-up, then a craft beer at Toit.",
+    "stops": [
+      {
+        "time": "6:30 PM",
+        "stop_type": "meal",
+        "name": "Nagarjuna",
+        "address": "100 Feet Road",
+        "lat": 12.9784,
+        "lng": 77.6408,
+        "cost_estimate": 450,
+        "duration_mins": 75,
+        "notes": null,
+        "external_url": null
+      },
+      {
+        "time": "8:00 PM",
+        "stop_type": "event",
+        "name": "Stand-up Night at Fandom",
+        "address": "Old Airport Road",
+        "lat": 12.9606,
+        "lng": 77.644,
+        "cost_estimate": 499,
+        "duration_mins": 90,
+        "notes": null,
+        "external_url": "https://tickets.example/standup"
+      },
+      {
+        "time": "10:15 PM",
+        "stop_type": "drinks",
+        "name": "Toit",
+        "address": "100 Feet Road",
+        "lat": 12.979,
+        "lng": 77.6402,
+        "cost_estimate": 400,
+        "duration_mins": 60,
+        "notes": "Try the Tintin Toit",
+        "external_url": null
+      }
+    ],
+    "request_context": {
+      "city": "Bangalore",
+      "area": "Indiranagar",
+      "mood": "chill",
+      "budget": 1500,
+      "time_of_day": "evening",
+      "date": "2026-12-19",
+      "constraints": [],
+      "center_lat": 12.9719,
+      "center_lng": 77.6412
+    }
+  }
+}

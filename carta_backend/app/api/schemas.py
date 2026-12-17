@@ -15,7 +15,13 @@ class ChatRequest(BaseModel):
     # id always comes from the verified bearer token.
     user_id: str = Field(default="", description="Ignored; user id comes from the auth token")
     message: str = Field(default="", description="User's chat message")
+    # The itinerary currently on screen (ItineraryModel.toJson in the app).
+    # Lets the user ask for changes ("make it cheaper"); its
+    # ``request_context`` carries the original budget / area / mood / date.
     previous_itinerary: dict | None = None
+    # True when the user tapped Regenerate: bypass the response cache and
+    # build a different plan for the same request (previous venues avoided).
+    regenerate: bool = False
 
 
 class ItineraryStopResponse(BaseModel):
@@ -39,6 +45,11 @@ class ItineraryResponse(BaseModel):
     total_cost_estimate: int = 0
     summary: str = ""
     stops: list[ItineraryStopResponse] = []
+    # What the plan was built for — the app echoes it back inside
+    # previous_itinerary so follow-ups / Regenerate keep the same request.
+    # Keys: city, area, mood, budget (int ₹), time_of_day, date, constraints,
+    # center_lat, center_lng.
+    request_context: dict | None = None
 
 
 class ChatResponse(BaseModel):

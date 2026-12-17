@@ -284,13 +284,12 @@ def test_sliding_window_limiter():
 # ---------------------------------------------------------------------------
 
 def test_rate_uses_token_user_id(authed, monkeypatch):
-    updated = []
-    monkeypatch.setattr(routes, "get_user_profile", lambda uid: PROFILE if uid == USER_ID else None)
-    monkeypatch.setattr(routes, "update_user_profile", lambda uid, upd: updated.append(uid))
+    calls = []
+    monkeypatch.setattr(routes, "apply_stop_rating", lambda uid, sid, r: calls.append(uid) or "ok")
     response = client.post("/api/rate", json={"user_id": OTHER_ID, "stop_id": "s1", "rating": "liked"})
     assert response.status_code == 200
     assert response.json() == {"success": True}
-    assert updated == [USER_ID]
+    assert calls == [USER_ID]
 
 
 # ---------------------------------------------------------------------------

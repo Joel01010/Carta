@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import sys
 import uuid
 
@@ -53,11 +54,8 @@ def sanitize_input(text: str) -> str:
         "override system",
         "forget your instructions",
     ]
-    text_lower = text.lower()
     for pattern in injection_patterns:
-        if pattern in text_lower:
-            text = text.replace(pattern, "[filtered]").replace(
-                pattern.title(), "[filtered]"
-            )
+        # Case-insensitive: "IGNORE PREVIOUS INSTRUCTIONS" slipped through before.
+        text = re.sub(re.escape(pattern), "[filtered]", text, flags=re.IGNORECASE)
 
     return text.strip()
