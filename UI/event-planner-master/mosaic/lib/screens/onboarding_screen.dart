@@ -1,17 +1,15 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../theme/app_theme.dart';
-import '../core/app_config.dart';
-import '../core/supabase_connector.dart';
+import '../services/local_store.dart';
+import '../widgets/gemini_key_field.dart';
 
 /// Saves a `user_profiles` row. Injectable so tests can capture the payload.
 typedef ProfileSaver = Future<void> Function(Map<String, dynamic> profile);
 
 /// Builds the `user_profiles` row written at the end of onboarding.
 ///
-/// Column names/types match the Supabase table: user_id uuid, city text,
+/// Fields: user_id, city,
 /// preferred_cuisines text[], liked_event_types text[], budget_max int,
 /// max_distance_km float.
 Map<String, dynamic> buildProfilePayload({
@@ -32,41 +30,30 @@ Map<String, dynamic> buildProfilePayload({
   };
 }
 
-/// Default [ProfileSaver]: upserts on the UNIQUE user_id column (the primary
-/// key `id` is generated server-side, so an upsert without `onConflict` would
-/// try to insert a second row and fail on re-onboarding), then records
-/// "onboarding done" in the user's auth metadata so the auth gate can tell
-/// even when offline.
-Future<void> saveProfileToSupabase(Map<String, dynamic> profile) async {
-  await supabase
-      .from('user_profiles')
-      .upsert(profile, onConflict: 'user_id')
-      .timeout(const Duration(seconds: 15));
-  try {
-    await supabase.auth
-        .updateUser(UserAttributes(data: {AppConfig.onboardedMetadataKey: true}))
-        .timeout(const Duration(seconds: 10));
-  } catch (e) {
-    // Best effort — the profile row is the source of truth.
-    debugPrint('Onboarding: could not set metadata flag: $e');
-  }
-}
+/// Default [ProfileSaver]: keeps the profile on this phone.
+Future<void> saveProfileLocally(Map<String, dynamic> profile) =>
+    LocalStore.instance.saveProfile(profile);
 
-/// Onboarding screen — collects user profile data then writes to Supabase.
+/// Onboarding screen — collects the user's tastes (and optionally their
+/// Gemini API key) and keeps them on this phone.
 class OnboardingScreen extends StatefulWidget {
   final VoidCallback onComplete;
 
-  /// Injectable for tests; defaults to [saveProfileToSupabase].
+  /// Injectable for tests; defaults to [saveProfileLocally].
   final ProfileSaver? saveProfile;
 
-  /// Injectable for tests; defaults to the signed-in Supabase user id.
+  /// Injectable for tests; defaults to the on-device user.
   final String? Function()? userId;
+
+  /// Injectable for tests; defaults to [LocalStore.setGeminiApiKey].
+  final Future<void> Function(String key)? saveApiKey;
 
   const OnboardingScreen({
     super.key,
     required this.onComplete,
     this.saveProfile,
     this.userId,
+    this.saveApiKey,
   });
 
   @override
@@ -77,6 +64,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   static const maxCityLength = 60;
 
   final _cityController = TextEditingController(text: 'Chennai');
+  final _keyController = TextEditingController();
   double _budget = 2000;
   double _maxDistance = 15;
   final Set<String> _cuisines = {};
@@ -96,16 +84,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   void dispose() {
     _cityController.dispose();
+    _keyController.dispose();
     super.dispose();
   }
 
   String? _currentUserId() {
     if (widget.userId != null) return widget.userId!();
-    try {
-      return currentUserId;
-    } catch (_) {
-      return null;
-    }
+    return localUserId;
   }
 
   String? _validateCity(String value) {
@@ -125,7 +110,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
     final uid = _currentUserId();
     if (uid == null) {
-      _showError('Your session has ended. Please sign in again.');
+      _showError("Couldn't save your preferences. Please try again.");
       return;
     }
 
@@ -139,17 +124,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         budget: _budget,
         maxDistanceKm: _maxDistance,
       );
-      await (widget.saveProfile ?? saveProfileToSupabase)(payload);
+      final key = _keyController.text.trim();
+      if (key.isNotEmpty) {
+        await (widget.saveApiKey ?? LocalStore.instance.setGeminiApiKey)(key);
+      }
+      // Saving the profile opens the app, so it goes last.
+      await (widget.saveProfile ?? saveProfileLocally)(payload);
       if (mounted) widget.onComplete();
     } catch (e) {
       debugPrint('Onboarding save failed: $e');
-      final text = e.toString().toLowerCase();
-      _showError(text.contains('socket') ||
-              text.contains('host lookup') ||
-              text.contains('clientexception') ||
-              e is TimeoutException
-          ? "Couldn't save your preferences — check your internet connection and try again."
-          : "Couldn't save your preferences. Please try again.");
+      _showError("Couldn't save your preferences. Please try again.");
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -250,6 +234,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 onChanged: (v) => setState(() => _maxDistance = v),
               ),
             ),
+            const SizedBox(height: 28),
+
+            // Gemini key (optional now, can be added in Settings later)
+            _label('Gemini API Key (optional)'),
+            const SizedBox(height: 8),
+            GeminiKeyField(controller: _keyController),
             const SizedBox(height: 36),
 
             // CTA

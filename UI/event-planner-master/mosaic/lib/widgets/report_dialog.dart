@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../services/carta_api_service.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../core/app_config.dart';
+import '../services/local_store.dart';
 import '../theme/app_theme.dart';
 
 /// Reasons a user can give when reporting an AI reply or itinerary.
@@ -12,14 +14,56 @@ enum ReportReason {
 
   const ReportReason(this.code, this.label);
 
-  /// Value sent to the backend.
+  /// Value stored with the report.
   final String code;
 
   /// Text shown to the user.
   final String label;
 }
 
-/// Dialog that lets the user flag an AI response; posts to `/api/report`.
+/// Sends a report. Throws when it couldn't be recorded.
+typedef ReportSender = Future<void> Function({
+  required String reason,
+  String? messageText,
+  String? itineraryTitle,
+});
+
+/// Default [ReportSender]: keeps the report on the phone and, when a report
+/// address was set at build time, opens an email to the developer with the
+/// flagged text so they can review it.
+Future<void> sendReport({
+  required String reason,
+  String? messageText,
+  String? itineraryTitle,
+}) async {
+  await LocalStore.instance.insert('ai_reports', [
+    {
+      'id': newUuid(),
+      'user_id': localUserId,
+      'reason': reason,
+      'message_text': messageText,
+      'itinerary_title': itineraryTitle,
+    }
+  ]);
+  if (AppConfig.reportEmail.isEmpty) return;
+  final body = [
+    'Reason: $reason',
+    if (itineraryTitle != null && itineraryTitle.isNotEmpty) 'Plan: $itineraryTitle',
+    if (messageText != null && messageText.isNotEmpty) 'Reply:\n$messageText',
+  ].join('\n\n');
+  final uri = Uri(
+    scheme: 'mailto',
+    path: AppConfig.reportEmail,
+    query: 'subject=${Uri.encodeComponent('Carta AI report')}&body=${Uri.encodeComponent(body)}',
+  );
+  try {
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } catch (e) {
+    debugPrint('ReportDialog: could not open email app: $e');
+  }
+}
+
+/// Dialog that lets the user flag an AI response (Play AI-content policy).
 ///
 /// Use [ReportDialog.show]; it shows a thank-you snackbar on success.
 class ReportDialog extends StatefulWidget {
@@ -27,7 +71,7 @@ class ReportDialog extends StatefulWidget {
     super.key,
     this.messageText,
     this.itineraryTitle,
-    this.api,
+    this.sender,
   });
 
   /// The AI reply being reported, if any.
@@ -36,8 +80,8 @@ class ReportDialog extends StatefulWidget {
   /// Title of the itinerary being reported, if any.
   final String? itineraryTitle;
 
-  /// Injectable for tests; defaults to [CartaApiService.instance].
-  final CartaApiService? api;
+  /// Injectable for tests; defaults to [sendReport].
+  final ReportSender? sender;
 
   static const maxDetailsLength = 500;
 
@@ -46,7 +90,7 @@ class ReportDialog extends StatefulWidget {
     BuildContext context, {
     String? messageText,
     String? itineraryTitle,
-    CartaApiService? api,
+    ReportSender? sender,
   }) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final submitted = await showDialog<bool>(
@@ -54,7 +98,7 @@ class ReportDialog extends StatefulWidget {
       builder: (_) => ReportDialog(
         messageText: messageText,
         itineraryTitle: itineraryTitle,
-        api: api,
+        sender: sender,
       ),
     );
     if (submitted == true) {
@@ -77,7 +121,7 @@ class _ReportDialogState extends State<ReportDialog> {
   bool _submitting = false;
   String? _error;
 
-  CartaApiService get _api => widget.api ?? CartaApiService.instance;
+  ReportSender get _send => widget.sender ?? sendReport;
 
   @override
   void dispose() {
@@ -99,18 +143,12 @@ class _ReportDialogState extends State<ReportDialog> {
       _error = null;
     });
     try {
-      await _api.reportContent(
+      await _send(
         reason: _reasonPayload(reason),
         messageText: widget.messageText,
         itineraryTitle: widget.itineraryTitle,
       );
       if (mounted) Navigator.of(context).pop(true);
-    } on CartaApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _submitting = false;
-        _error = e.isAuthError ? e.message : 'Couldn\'t send your report. ${e.message}';
-      });
     } catch (_) {
       if (!mounted) return;
       setState(() {

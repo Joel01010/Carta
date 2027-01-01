@@ -3,16 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_theme.dart';
-import '../services/sync_service.dart';
 import '../services/carta_api_service.dart';
-import '../services/supabase_write_service.dart';
-import '../services/account_service.dart';
-import '../core/supabase_connector.dart';
+import '../services/local_write_service.dart';
+import '../services/local_store.dart';
 import '../models/chat_response.dart';
 import '../widgets/neon_voice_orb.dart';
 import '../widgets/itinerary_card.dart';
 import '../widgets/timeline_route_widget.dart';
-import '../widgets/local_sync_indicator.dart';
 import '../widgets/glass_input_bar.dart';
 import '../widgets/itinerary_bottom_sheet.dart';
 import '../widgets/report_dialog.dart';
@@ -61,14 +58,14 @@ class HomeScreen extends StatefulWidget {
   final CartaApiService? api;
 
   /// Saves a plan and returns its id (null on failure). Defaults to
-  /// [SupabaseWriteService.saveItinerary].
+  /// [LocalWriteService.saveItinerary].
   final Future<String?> Function(String userId, ItineraryModel itinerary)? saveItinerary;
 
-  /// Called when the backend rejects the session (401 after a refresh).
-  /// Defaults to signing out, which makes the auth gate show the login screen.
+  /// Called when the Gemini API key is missing or rejected. Defaults to
+  /// opening Settings, where the key is entered.
   final Future<void> Function()? onSessionExpired;
 
-  /// Injectable for tests; defaults to the signed-in Supabase user id.
+  /// Injectable for tests; defaults to the on-device user.
   final String? Function()? userId;
 
   @override
@@ -84,7 +81,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   ItineraryModel? _currentItinerary;
 
-  /// The itinerary most recently saved to Supabase (drives the "Synced" badge).
+  /// The itinerary most recently saved (drives the "Saved" badge).
   ItineraryModel? _savedItinerary;
   final List<ItineraryItem> _dailyPlanItems = [];
 
@@ -96,21 +93,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   CartaApiService get _api => widget.api ?? CartaApiService.instance;
 
-  /// userId from Supabase auth — NEVER hardcoded. Null if the session ended.
-  String? get _userId {
-    if (widget.userId != null) return widget.userId!();
-    try {
-      return currentUserId;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    SyncService.instance.init();
-  }
+  String? get _userId => widget.userId != null ? widget.userId!() : localUserId;
 
   /// Keeps the newest chat message in view.
   void _scrollToLatest() {
@@ -130,7 +113,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _messages.add(ChatMessage(text: text, role: MessageRole.ai, reportable: reportable));
   }
 
-  // ── Send message to real backend ────────────────────────────────────────
+  // ── Send message to the planner ─────────────────────────────────────────
   Future<void> _onMessageSubmitted(String text, {bool regenerate = false}) async {
     if (_isLoading) return;
     setState(() {
@@ -142,7 +125,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final response = await _api.sendChat(
         message: text,
-        // Sent so the backend can modify the current plan ("make it cheaper")
+        // Sent so the planner can modify the current plan ("make it cheaper")
         // or, with [regenerate], produce a different one.
         previousItinerary: _currentItinerary?.toJson(),
         regenerate: regenerate,
@@ -186,7 +169,7 @@ class _HomeScreenState extends State<HomeScreen> {
         case CartaApiErrorKind.timeout:
           bubble = 'That took too long — Carta might be busy. Please try again in a moment.';
         case CartaApiErrorKind.auth:
-          bubble = 'Your session has expired. Please sign in again.';
+          bubble = e.message;
         default:
           bubble = "Sorry, I couldn't make a plan right now. ${e.message}";
       }
@@ -196,8 +179,7 @@ class _HomeScreenState extends State<HomeScreen> {
       });
       _scrollToLatest();
       if (e.isAuthError) {
-        _showSnackbar('Your session has expired. Please sign in again.');
-        await (widget.onSessionExpired ?? () => AccountService().signOut())();
+        await (widget.onSessionExpired ?? _openSettings)();
       }
     } catch (e) {
       debugPrint('Chat error: $e');
@@ -231,10 +213,10 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _saveItinerary(ItineraryModel itinerary) async {
     final uid = _userId;
     if (uid == null) {
-      _showSnackbar('Please sign in again to save plans.');
+      _showSnackbar("Couldn't save the plan. Please try again.");
       return;
     }
-    final save = widget.saveItinerary ?? SupabaseWriteService.instance.saveItinerary;
+    final save = widget.saveItinerary ?? LocalWriteService.instance.saveItinerary;
     final id = await save(uid, itinerary);
     if (!mounted) return;
     if (id != null) {
@@ -247,11 +229,15 @@ class _HomeScreenState extends State<HomeScreen> {
           ..addAll(itinerary.stops.map((s) => _toItem(s, synced: true)));
       });
     } else {
-      _showSnackbar("Couldn't save the plan. Check your connection and try again.");
+      _showSnackbar("Couldn't save the plan. Please try again.");
     }
   }
 
-  /// Asks the backend for a different plan for the same request. Sends the
+  Future<void> _openSettings() => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const SettingsScreen()),
+      );
+
+  /// Asks the planner for a different plan for the same request. Sends the
   /// current plan plus `regenerate: true` so the reply isn't the cached one.
   void _regenerate() {
     _onMessageSubmitted('Give me a different plan', regenerate: true);
@@ -371,18 +357,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     color: AppColors.textSecondary, size: 22),
               ),
             const SizedBox(width: 4),
-            MediaQuery(
-              data: MediaQuery.of(context).copyWith(
-                  textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3)),
-              child: const LocalSyncIndicator(),
-            ),
-            const SizedBox(width: 4),
             IconButton(
               tooltip: 'Settings',
               icon: const Icon(Icons.settings_rounded, color: AppColors.textSecondary, size: 22),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const SettingsScreen()),
-              ),
+              onPressed: _openSettings,
             ),
           ]),
         ],

@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mosaic/models/chat_response.dart';
-import 'package:mosaic/services/supabase_write_service.dart';
+import 'package:mosaic/services/local_write_service.dart';
 
 /// Contract test between the backend and the app.
 ///

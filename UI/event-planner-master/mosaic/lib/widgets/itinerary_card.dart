@@ -174,10 +174,10 @@ class _SyncBadge extends StatelessWidget {
         border: Border.all(color: color.withValues(alpha: 0.4), width: 0.5),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(synced ? Icons.cloud_done_rounded : Icons.cloud_off_rounded,
+        Icon(synced ? Icons.bookmark_added_rounded : Icons.bookmark_border_rounded,
             size: 10, color: color),
         const SizedBox(width: 3),
-        Text(synced ? 'Synced' : 'Local',
+        Text(synced ? 'Saved' : 'Not saved',
             style: TextStyle(
                 fontSize: 9, color: color, fontWeight: FontWeight.w600)),
       ]),

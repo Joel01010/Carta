@@ -1,13 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mosaic/main.dart';
 import 'package:mosaic/models/chat_response.dart';
 import 'package:mosaic/screens/home_screen.dart';
-import 'package:mosaic/screens/login_screen.dart';
 import 'package:mosaic/screens/map_screen.dart';
 import 'package:mosaic/screens/onboarding_screen.dart';
 import 'package:mosaic/screens/settings_screen.dart';
-import 'package:mosaic/services/account_service.dart';
+import 'package:mosaic/services/local_store.dart';
 import 'package:mosaic/services/carta_api_service.dart';
 import 'package:mosaic/widgets/itinerary_bottom_sheet.dart';
 import 'package:mosaic/widgets/report_dialog.dart';
@@ -31,7 +29,7 @@ const _itinerary = ItineraryModel(
 );
 
 class _FakeApi extends CartaApiService {
-  _FakeApi() : super(accessToken: () => 'token');
+  _FakeApi() : super(apiKey: () => 'key');
 
   @override
   Future<ChatResponse> sendChat({
@@ -42,33 +40,6 @@ class _FakeApi extends CartaApiService {
       const ChatResponse(
           reply: 'Here is a plan with a long reply text to check wrapping on small phones.',
           itinerary: _itinerary);
-}
-
-class _FakeAccount extends AccountService {
-  _FakeAccount({this.guest = false}) : super(api: _FakeApi());
-
-  final bool guest;
-  int signOuts = 0;
-  int deletes = 0;
-
-  @override
-  String? get email => guest ? null : 'someone.with.a.very.long.address@example.com';
-
-  @override
-  Future<void> signOut() async => signOuts++;
-
-  @override
-  Future<void> deleteAccount() async => deletes++;
-}
-
-class _NoopAuth implements LoginAuth {
-  @override
-  Future<void> signIn(String email, String password) async {}
-  @override
-  Future<SignUpOutcome> signUp(String email, String password) async =>
-      SignUpOutcome.confirmEmail;
-  @override
-  Future<void> signInAnonymously() async {}
 }
 
 
@@ -100,19 +71,6 @@ Future<void> _settle(WidgetTester tester) async {
 void main() {
   for (final scale in [1.5, 2.0]) {
     group('text scale $scale', () {
-      testWidgets('login', (tester) async {
-        await _pumpScaled(
-            tester, LoginScreen(onLoginSuccess: () {}, auth: _NoopAuth()), scale);
-        expect(tester.takeException(), isNull);
-        // With the confirm-email message showing.
-        await tester.enterText(find.byType(TextField).at(0), 'a@b.co');
-        await tester.enterText(find.byType(TextField).at(1), 'secret123');
-        await tester.ensureVisible(find.text('Create account'));
-        await tester.tap(find.text('Create account'));
-        await tester.pump();
-        expect(tester.takeException(), isNull);
-      });
-
       testWidgets('onboarding', (tester) async {
         await _pumpScaled(
             tester,
@@ -121,16 +79,11 @@ void main() {
         expect(tester.takeException(), isNull);
       });
 
-      testWidgets('connection error screen', (tester) async {
-        await _pumpScaled(
-            tester, ConnectionErrorScreen(onRetry: () {}, onSignOut: () {}), scale);
-        expect(tester.takeException(), isNull);
-      });
-
-      testWidgets('settings (email and guest)', (tester) async {
-        await _pumpScaled(tester, SettingsScreen(account: _FakeAccount()), scale);
-        expect(tester.takeException(), isNull);
-        await _pumpScaled(tester, SettingsScreen(account: _FakeAccount(guest: true)), scale);
+      testWidgets('settings', (tester) async {
+        final store = LocalStore(file: MemoryStoreFile());
+        await store.load();
+        await store.setGeminiApiKey('k');
+        await _pumpScaled(tester, SettingsScreen(store: store), scale);
         expect(tester.takeException(), isNull);
       });
 
@@ -169,7 +122,9 @@ void main() {
               body: TextButton(
                 onPressed: () => showDialog<void>(
                     context: context,
-                    builder: (_) => ReportDialog(messageText: 'x', api: _FakeApi())),
+                    builder: (_) => ReportDialog(
+                        messageText: 'x',
+                        sender: ({required reason, messageText, itineraryTitle}) async {})),
                 child: const Text('open'),
               ),
             ),
@@ -184,33 +139,36 @@ void main() {
   }
 
   group('SettingsScreen', () {
-    testWidgets('guest sign out asks for confirmation first', (tester) async {
-      final account = _FakeAccount(guest: true);
-      await _pumpScaled(tester, SettingsScreen(account: account), 1.0);
-      await tester.tap(find.text('Sign out'));
+    testWidgets('saves the Gemini key', (tester) async {
+      final store = LocalStore(file: MemoryStoreFile());
+      await store.load();
+      await _pumpScaled(tester, SettingsScreen(store: store), 1.0);
+      await tester.enterText(find.byKey(const ValueKey('gemini-key')), ' new-key ');
+      await tester.tap(find.byKey(const ValueKey('save-key')));
       await tester.pumpAndSettle();
-      expect(find.text('Sign out of guest mode?'), findsOneWidget);
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-      expect(account.signOuts, 0);
-
-      await tester.tap(find.text('Sign out'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TextButton, 'Sign out'));
-      await tester.pumpAndSettle();
-      expect(account.signOuts, 1);
+      expect(store.geminiApiKey, 'new-key');
+      expect(find.text('API key saved.'), findsOneWidget);
     });
 
-    testWidgets('email users sign out directly; delete needs confirmation',
+    testWidgets('delete all data needs confirmation, then erases everything',
         (tester) async {
-      final account = _FakeAccount();
-      await _pumpScaled(tester, SettingsScreen(account: account), 1.0);
-      expect(find.text('Delete account'), findsOneWidget);
-      await tester.tap(find.text('Delete account'));
+      final file = MemoryStoreFile();
+      final store = LocalStore(file: file);
+      await store.load();
+      await store.saveProfile({'city': 'Chennai'});
+      await _pumpScaled(tester, SettingsScreen(store: store), 1.0);
+      await tester.tap(find.text('Delete all my data'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(store.hasProfile, isTrue);
+
+      await tester.tap(find.text('Delete all my data'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Delete permanently'));
       await tester.pumpAndSettle();
-      expect(account.deletes, 1);
+      expect(store.hasProfile, isFalse);
+      expect(file.contents, isNull);
     });
   });
 

@@ -38,7 +38,7 @@ class _Call {
 
 /// Fake backend: returns [responses] in order, or throws [error].
 class _FakeApi extends CartaApiService {
-  _FakeApi({this.error}) : super(accessToken: () => 'token');
+  _FakeApi({this.error}) : super(apiKey: () => 'key');
 
   final Object? error;
   final calls = <_Call>[];
@@ -91,7 +91,7 @@ Future<void> _send(WidgetTester tester, String text) async {
   await tester.pump();
 }
 
-/// Lets futures, the bottom-sheet animation and SyncService's 2 s timer finish.
+/// Lets futures and the bottom-sheet animation finish.
 Future<void> _settle(WidgetTester tester) async {
   for (var i = 0; i < 6; i++) {
     await tester.pump(const Duration(milliseconds: 500));
@@ -184,16 +184,16 @@ void main() {
       expect(find.textContaining('That took too long'), findsOneWidget);
     });
 
-    testWidgets('401 asks the user to sign in again and signs them out', (tester) async {
-      var expired = 0;
+    testWidgets('a missing or rejected API key explains it and opens Settings', (tester) async {
+      var opened = 0;
       final api = _FakeApi(
-          error: const CartaApiException(CartaApiService.sessionExpiredMessage,
-              statusCode: 401));
-      await _pumpHome(tester, api, onSessionExpired: () async => expired++);
+          error: const CartaApiException(CartaApiService.missingKeyMessage,
+              kind: CartaApiErrorKind.auth));
+      await _pumpHome(tester, api, onSessionExpired: () async => opened++);
       await _send(tester, 'Plan my Saturday');
       await _settle(tester);
-      expect(expired, 1);
-      expect(find.textContaining('sign in again'), findsWidgets);
+      expect(opened, 1);
+      expect(find.textContaining('Gemini API key'), findsWidgets);
     });
 
     testWidgets('typed text is kept while a reply is loading', (tester) async {
@@ -210,43 +210,219 @@ void main() {
     });
   });
 
-  group('CartaApiService.sendChat', () {
-    Map<String, dynamic>? lastBody;
+  group('CartaApiService (Gemini planner)', () {
+    http.Response gemini(Object json) => http.Response(
+        jsonEncode({
+          'candidates': [
+            {
+              'content': {
+                'parts': [
+                  {'text': jsonEncode(json)}
+                ]
+              }
+            }
+          ]
+        }),
+        200,
+        headers: {'content-type': 'application/json'});
 
-    CartaApiService serviceReturning(http.Response Function(http.Request) handler,
-        {Future<String?> Function()? refresh}) {
+    final intent = {
+      'wants_plan': true,
+      'reply': '',
+      'city': 'Chennai',
+      'area': 'Besant Nagar',
+      'date': '2026-12-19',
+      'start_time': '19:00',
+      'budget': 1500,
+      'mood': 'chill',
+      'constraints': '',
+    };
+    final plan = {
+      'reply': 'Here you go!',
+      'itinerary': {
+        'title': 'Beach evening',
+        'date': '2026-12-19',
+        'summary': 'Dinner then dessert',
+        'total_cost_estimate': 999,
+        'stops': [
+          {'time': '21:00', 'stop_type': 'dessert', 'name': 'Sweet Spot', 'cost_estimate': 300, 'external_url': 'not-a-url'},
+          {'time': '19:00', 'stop_type': 'restaurant', 'name': 'Ponnusamy Hotel', 'cost_estimate': 1400, 'external_url': ''},
+        ],
+      },
+    };
+    final overpass = {
+      'elements': [
+        {
+          'type': 'node', 'lat': 13.0, 'lon': 80.27,
+          'tags': {'name': 'Ponnusamy Hotel', 'amenity': 'restaurant', 'cuisine': 'indian',
+                   'addr:street': '2nd Ave', 'website': 'https://ponnusamy.example'}
+        },
+        {'type': 'way', 'center': {'lat': 13.01, 'lon': 80.26},
+         'tags': {'name': 'Elliots Beach Park', 'leisure': 'park'}},
+        {'type': 'node', 'lat': 13.0, 'lon': 80.2, 'tags': {'amenity': 'cafe'}},
+      ]
+    };
+
+    late List<http.Request> requests;
+    CartaApiService planner(http.Response Function(http.Request req, int geminiCall) handler,
+        {String key = 'test-key', List<Map<String, dynamic>> ratings = const []}) {
+      requests = [];
+      var geminiCalls = 0;
       return CartaApiService(
         client: MockClient((req) async {
-          lastBody = jsonDecode(req.body) as Map<String, dynamic>?;
-          return handler(req);
+          requests.add(req);
+          if (req.url.host.contains('googleapis')) return handler(req, geminiCalls++);
+          return handler(req, -1);
         }),
-        baseUrl: () => 'https://api.test',
-        configError: () => null,
-        accessToken: () => 'token',
-        refreshAccessToken: refresh ?? () async => null,
+        apiKey: () => key,
+        profile: () => {
+              'city': 'Chennai',
+              'budget_max': 2000,
+              'max_distance_km': 10,
+              'preferred_cuisines': ['Seafood'],
+              'liked_event_types': ['Concerts'],
+            },
+        ratings: () => ratings,
+        now: () => DateTime.utc(2026, 12, 19, 8),
       );
     }
 
-    final ok = http.Response(
-        jsonEncode({'reply': 'hi', 'itinerary': _itinerary.toJson()}), 200,
-        headers: {'content-type': 'application/json'});
+    http.Response osm(http.Request req) {
+      if (req.url.host.contains('nominatim')) {
+        return http.Response(jsonEncode([{'lat': '13.0', 'lon': '80.27'}]), 200);
+      }
+      return http.Response(jsonEncode(overpass), 200);
+    }
 
-    test('only sends regenerate when true', () async {
-      final api = serviceReturning((_) => ok);
-      await api.sendChat(message: 'plan', previousItinerary: {'title': 't'});
-      expect(lastBody, {'message': 'plan', 'previous_itinerary': {'title': 't'}});
+    test('plans with Gemini, grounded in OpenStreetMap places', () async {
+      final api = planner((req, n) => n < 0 ? osm(req) : gemini(n == 0 ? intent : plan),
+          ratings: [
+            {'rating': 'liked', 'stop_name': 'Marina Cafe'},
+            {'rating': 'skipped', 'stop_name': 'Loud Bar'},
+          ]);
+      final res = await api.sendChat(message: 'Chill evening in Besant Nagar under 1500');
 
-      final api2 = serviceReturning((_) => ok);
-      await api2.sendChat(message: 'again', regenerate: true);
-      expect(lastBody, {'message': 'again', 'regenerate': true});
+      final it = res.itinerary!;
+      expect(it.stops.map((s) => s.name), ['Ponnusamy Hotel', 'Sweet Spot']); // time order
+      expect(it.stops.map((s) => s.stopType), ['meal', 'meal']); // normalised
+      expect(it.stops.first.lat, 13.0); // matched to a real place
+      expect(it.stops.first.externalUrl, 'https://ponnusamy.example');
+      expect(it.stops.last.lat, isNull);
+      expect(it.stops.last.externalUrl, isNull); // invalid links dropped
+      expect(it.totalCostEstimate, 1700); // recomputed from stops
+      expect(it.requestContext!['area'], 'Besant Nagar');
+      expect(res.reply, contains('over your ₹1500 budget'));
+
+      // The key goes in a header, never the URL; OSM requests identify the app.
+      final g = requests.where((r) => r.url.host.contains('googleapis')).toList();
+      expect(g, hasLength(2));
+      expect(g.first.headers['x-goog-api-key'], 'test-key');
+      expect(g.first.url.toString(), isNot(contains('test-key')));
+      expect(g.first.url.path, contains('gemini-2.5-flash:generateContent'));
+      final osmReqs = requests.where((r) => !r.url.host.contains('googleapis'));
+      expect(osmReqs.every((r) => r.headers['User-Agent']!.startsWith('Carta/')), isTrue);
+
+      // Places, tastes and past ratings reach the planning prompt.
+      final prompt = jsonDecode(g.last.body)['contents'][0]['parts'][0]['text'] as String;
+      expect(prompt, contains('Elliots Beach Park'));
+      expect(prompt, contains('Seafood'));
+      expect(prompt, contains('Marina Cafe'));
+      expect(prompt, contains('Loud Bar'));
+    });
+
+    test('small talk gets a reply without a plan or place lookup', () async {
+      final api = planner((req, n) => gemini({'wants_plan': false, 'reply': 'Hi! Where to tonight?'}));
+      final res = await api.sendChat(message: 'hello');
+      expect(res.itinerary, isNull);
+      expect(res.reply, 'Hi! Where to tonight?');
+      expect(requests, hasLength(1));
+    });
+
+    test('follow-ups keep the previous request context', () async {
+      final api = planner((req, n) => n < 0
+          ? osm(req)
+          : gemini(n == 0 ? {'wants_plan': true, 'budget': 800} : plan));
+      final res = await api.sendChat(
+        message: 'make it cheaper',
+        previousItinerary: {
+          ..._itinerary.toJson(),
+          'request_context': {'city': 'Chennai', 'area': 'Adyar', 'mood': 'romantic', 'budget': 3000},
+        },
+      );
+      expect(res.itinerary!.requestContext!['area'], 'Adyar');
+      expect(res.itinerary!.requestContext!['mood'], 'romantic');
+      expect(res.itinerary!.requestContext!['budget'], 800);
+      final prompt = jsonDecode(requests.last.body)['contents'][0]['parts'][0]['text'] as String;
+      expect(prompt, contains('Current plan to modify'));
+      expect(prompt, contains('Murugan Idli Shop'));
+    });
+
+    test('regenerate asks for a different plan', () async {
+      final api = planner((req, n) => n < 0 ? osm(req) : gemini(n == 0 ? intent : plan));
+      await api.sendChat(message: 'again', previousItinerary: _itinerary.toJson(), regenerate: true);
+      final body = jsonDecode(requests.last.body);
+      expect(body['contents'][0]['parts'][0]['text'], contains('clearly DIFFERENT'));
+      expect(body['generationConfig']['temperature'], 1.0);
+    });
+
+    test('still plans when OpenStreetMap is unreachable', () async {
+      final api = planner((req, n) =>
+          n < 0 ? http.Response('busy', 504) : gemini(n == 0 ? intent : plan));
+      final res = await api.sendChat(message: 'plan');
+      expect(res.itinerary!.stops, hasLength(2));
+      expect(res.itinerary!.stops.first.lat, isNull);
+    });
+
+    test('no API key: explains how to add one, without any request', () async {
+      final api = planner((req, n) => gemini(intent), key: '');
+      await expectLater(
+        api.sendChat(message: 'plan'),
+        throwsA(isA<CartaApiException>()
+            .having((e) => e.kind, 'kind', CartaApiErrorKind.auth)
+            .having((e) => e.message, 'message', contains('Settings'))),
+      );
+      expect(requests, isEmpty);
+    });
+
+    test('a rejected key is an auth error', () async {
+      final api = planner((req, n) => http.Response(
+          jsonEncode({
+            'error': {
+              'status': 'INVALID_ARGUMENT',
+              'details': [{'reason': 'API_KEY_INVALID'}]
+            }
+          }),
+          400));
+      await expectLater(
+        api.sendChat(message: 'plan'),
+        throwsA(isA<CartaApiException>().having((e) => e.message, 'message', CartaApiService.badKeyMessage)),
+      );
+      expect(requests, hasLength(1)); // no pointless retry on the fallback model
+    });
+
+    test('a busy model falls back to the next one; quota errors are friendly', () async {
+      final api = planner((req, n) => n < 0
+          ? osm(req)
+          : n == 0
+              ? http.Response('{}', 503)
+              : gemini(n == 1 ? {'wants_plan': false, 'reply': 'ok'} : plan));
+      final res = await api.sendChat(message: 'hey');
+      expect(res.reply, 'ok');
+      expect(requests[1].url.path, contains('gemini-2.5-flash-lite'));
+
+      final limited = planner((req, n) => http.Response('{}', 429));
+      await expectLater(
+        limited.sendChat(message: 'plan'),
+        throwsA(isA<CartaApiException>().having((e) => e.message, 'message', CartaApiService.quotaMessage)),
+      );
     });
 
     test('network failure becomes a friendly offline error', () async {
       final api = CartaApiService(
         client: MockClient((_) async => throw http.ClientException('Failed host lookup')),
-        baseUrl: () => 'https://api.test',
-        configError: () => null,
-        accessToken: () => 'token',
+        apiKey: () => 'k',
+        profile: () => null,
+        ratings: () => const [],
       );
       await expectLater(
         api.sendChat(message: 'x'),
@@ -256,28 +432,26 @@ void main() {
       );
     });
 
-    test('401 that survives a refresh is an auth error', () async {
-      final api = serviceReturning((_) => http.Response('{"error":"unauthorized"}', 401));
-      await expectLater(
-        api.sendChat(message: 'x'),
-        throwsA(isA<CartaApiException>().having((e) => e.isAuthError, 'isAuthError', true)),
-      );
+    test('an unusable plan is reported, not shown', () {
+      expect(() => CartaApiService.buildResponse({'reply': 'x'}, const {}, const []),
+          throwsA(isA<CartaApiException>()));
+      expect(
+          () => CartaApiService.buildResponse(
+              {'itinerary': {'stops': [{'name': ''}]}}, const {}, const []),
+          throwsA(isA<CartaApiException>()));
     });
 
-    test('backend error codes are not shown raw', () async {
-      final api = serviceReturning((_) => http.Response('{"error":"report_failed"}', 500));
-      await expectLater(
-        api.sendChat(message: 'x'),
-        throwsA(isA<CartaApiException>()
-            .having((e) => e.message, 'message', isNot(contains('report_failed')))
-            .having((e) => e.statusCode, 'statusCode', 500)),
-      );
-      final limited = serviceReturning((_) => http.Response('{"error":"rate_limited"}', 429));
-      await expectLater(
-        limited.sendChat(message: 'x'),
-        throwsA(isA<CartaApiException>()
-            .having((e) => e.message, 'message', contains('wait a moment'))),
-      );
+    test('parseOverpass skips unnamed places and mixes kinds', () {
+      final many = {
+        'elements': [
+          for (var i = 0; i < 10; i++)
+            {'lat': 1.0, 'lon': 2.0, 'tags': {'name': 'R$i', 'amenity': 'restaurant'}},
+          {'lat': 1.0, 'lon': 2.0, 'tags': {'name': 'Cinema', 'amenity': 'cinema'}},
+          {'lat': 1.0, 'lon': 2.0, 'tags': {'amenity': 'bar'}},
+        ]
+      };
+      final places = CartaApiService.parseOverpass(many, limit: 3);
+      expect(places.map((p) => p.name), ['R0', 'Cinema', 'R1']);
     });
   });
 

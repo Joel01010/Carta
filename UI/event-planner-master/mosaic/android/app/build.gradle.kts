@@ -40,8 +40,8 @@ android {
 
     defaultConfig {
         applicationId = "com.joel01010.carta"
-        // Flutter's default minSdk (24 on current Flutter) satisfies supabase_flutter and
-        // powersync. If a plugin later reports a higher minimum, raise it here.
+        // Flutter's default minSdk (24 on current Flutter) satisfies every plugin
+        // used. If a plugin later reports a higher minimum, raise it here.
         minSdk = flutter.minSdkVersion
         targetSdk = maxOf(flutter.targetSdkVersion, playMinTargetSdk)
         // Both come from `version:` in pubspec.yaml (name+code).

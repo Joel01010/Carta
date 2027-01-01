@@ -1,30 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mosaic/core/app_config.dart';
+import 'package:mosaic/screens/onboarding_screen.dart';
 import 'package:mosaic/main.dart';
 import 'package:mosaic/screens/settings_screen.dart';
-import 'package:mosaic/services/carta_api_service.dart';
+import 'package:mosaic/services/local_store.dart';
 import 'package:mosaic/widgets/report_dialog.dart';
 
-/// Records report calls instead of hitting the network.
-class _FakeApi extends CartaApiService {
-  _FakeApi({this.fail = false}) : super(accessToken: () => 'test-token');
-
+/// Records reports instead of storing them / opening email.
+class _Reports {
+  _Reports({this.fail = false});
   final bool fail;
-  final List<Map<String, String?>> reports = [];
+  final List<Map<String, String?>> sent = [];
 
-  @override
-  Future<void> reportContent({
-    required String reason,
-    String? messageText,
-    String? itineraryTitle,
-  }) async {
-    if (fail) throw const CartaApiException('boom', statusCode: 500);
-    reports.add({
-      'reason': reason,
-      'message_text': messageText,
-      'itinerary_title': itineraryTitle,
-    });
+  Future<void> send({required String reason, String? messageText, String? itineraryTitle}) async {
+    if (fail) throw Exception('boom');
+    sent.add({'reason': reason, 'message_text': messageText, 'itinerary_title': itineraryTitle});
   }
 }
 
@@ -50,60 +40,59 @@ Future<void> _pumpButtonOpening(WidgetTester tester, Widget Function(BuildContex
 }
 
 void main() {
-  testWidgets('CartaApp renders without layout overflow', (tester) async {
+  testWidgets('first launch shows onboarding; a saved profile opens the app',
+      (tester) async {
     _usePhoneSize(tester);
+    final store = LocalStore(file: MemoryStoreFile());
+    await store.load();
+    LocalStore.instance = store;
     await tester.pumpWidget(const CartaApp());
     await tester.pump(Duration.zero);
-
-    expect(find.byType(MaterialApp), findsOneWidget);
+    expect(find.byType(OnboardingScreen), findsOneWidget);
     expect(tester.takeException(), isNull);
-  });
 
-  group('AppConfig.resolveBackendUrl', () {
-    test('debug builds fall back to the emulator address', () {
-      final r = AppConfig.resolveBackendUrl('', isRelease: false);
-      expect(r.url, AppConfig.devBackendUrl);
-      expect(r.error, isNull);
-    });
+    await store.saveProfile({'user_id': localUserId, 'city': 'Chennai'});
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(OnboardingScreen), findsNothing);
+    expect(find.text('My Plan'), findsOneWidget);
+    expect(tester.takeException(), isNull);
 
-    test('release builds require an https URL', () {
-      expect(AppConfig.resolveBackendUrl('', isRelease: true).error, isNotNull);
-      expect(AppConfig.resolveBackendUrl('http://10.0.2.2:8000', isRelease: true).error,
-          isNotNull);
-      final ok = AppConfig.resolveBackendUrl('https://api.example.com/', isRelease: true);
-      expect(ok.error, isNull);
-      expect(ok.url, 'https://api.example.com');
-    });
+    // Erasing all data returns to onboarding.
+    await store.deleteAll();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(OnboardingScreen), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 3));
   });
 
   group('ReportDialog', () {
     testWidgets('submits the chosen reason with the reported text', (tester) async {
-      final api = _FakeApi();
+      final api = _Reports();
       await _pumpButtonOpening(
-          tester, (_) => ReportDialog(messageText: 'An AI reply', api: api));
+          tester, (_) => ReportDialog(messageText: 'An AI reply', sender: api.send));
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
 
       // Submit stays disabled until a reason is picked.
       await tester.tap(find.text('Submit'));
       await tester.pumpAndSettle();
-      expect(api.reports, isEmpty);
+      expect(api.sent, isEmpty);
 
       await tester.tap(find.text(ReportReason.offensive.label));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Submit'));
       await tester.pumpAndSettle();
 
-      expect(api.reports, hasLength(1));
-      expect(api.reports.single['reason'], contains(ReportReason.offensive.code));
-      expect(api.reports.single['message_text'], 'An AI reply');
+      expect(api.sent, hasLength(1));
+      expect(api.sent.single['reason'], contains(ReportReason.offensive.code));
+      expect(api.sent.single['message_text'], 'An AI reply');
       expect(find.byType(ReportDialog), findsNothing);
     });
 
     testWidgets('shows an error and stays open when sending fails', (tester) async {
-      final api = _FakeApi(fail: true);
+      final api = _Reports(fail: true);
       await _pumpButtonOpening(
-          tester, (_) => ReportDialog(itineraryTitle: 'Saturday plan', api: api));
+          tester, (_) => ReportDialog(itineraryTitle: 'Saturday plan', sender: api.send));
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
 
@@ -136,7 +125,7 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Delete your account?'), findsOneWidget);
+      expect(find.text('Delete all your data?'), findsOneWidget);
       expect(find.textContaining("can't be undone"), findsOneWidget);
 
       await tester.tap(find.text('Delete permanently'));
@@ -153,7 +142,7 @@ void main() {
               onPressed: () async {
                 result = await showDialog<bool>(
                     context: context,
-                    builder: (_) => const DeleteAccountDialog(isGuest: true));
+                    builder: (_) => const DeleteAccountDialog());
               },
               child: const Text('open'),
             ),
@@ -163,7 +152,6 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Delete your data?'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(result, isFalse);

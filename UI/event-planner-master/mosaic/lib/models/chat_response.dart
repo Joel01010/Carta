@@ -1,4 +1,4 @@
-// Dart models matching the Carta backend JSON responses.
+// Plan models (same JSON shape the Carta server used).
 
 class ChatResponse {
   final String reply;
@@ -23,10 +23,10 @@ class ItineraryModel {
   final String summary;
   final List<StopModel> stops;
 
-  /// What the backend built this plan for (city, area, mood, budget,
+  /// What the planner built this plan for (city, area, mood, budget,
   /// time_of_day, date, constraints, …). Opaque to the app: it is sent back
   /// inside `previous_itinerary` so follow-up edits and Regenerate keep the
-  /// original budget / area / mood. Not stored in Supabase.
+  /// original budget / area / mood. Not saved with the plan.
   final Map<String, dynamic>? requestContext;
 
   const ItineraryModel({

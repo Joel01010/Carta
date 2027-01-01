@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Supabase, PowerSync, the backend API and map tiles all need network access. -->
+    <!-- Gemini, OpenStreetMap lookups and map tiles need network access. -->
     <uses-permission android:name="android.permission.INTERNET"/>
 
     <application

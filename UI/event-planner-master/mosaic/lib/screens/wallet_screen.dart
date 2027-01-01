@@ -4,9 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
-import '../core/powersync_connector.dart';
-import '../core/supabase_connector.dart';
-import '../services/supabase_write_service.dart';
+import '../services/local_store.dart';
+import '../services/local_write_service.dart';
 
 /// A Wallet entry: a `booking_status` row plus the stop and plan it books.
 class Booking {
@@ -58,54 +57,64 @@ abstract class BookingRepository {
   Stream<List<Booking>> watchBookings(String userId);
 
   Future<bool> updateStatus(String bookingId, String status) =>
-      SupabaseWriteService.instance.updateBookingStatus(bookingId, status);
+      LocalWriteService.instance.updateBookingStatus(bookingId, status);
 }
 
-/// Local PowerSync database: live updates and available offline.
-class PowerSyncBookingRepository extends BookingRepository {
+/// Joins bookings with their stop and plan, newest plan first.
+List<Booking> joinBookings(
+  List<Map<String, dynamic>> bookings,
+  List<Map<String, dynamic>> stops,
+  List<Map<String, dynamic>> itineraries,
+) {
+  final stopById = {for (final s in stops) s['id']: s};
+  final itinById = {for (final i in itineraries) i['id']: i};
+  final rows = [
+    for (final b in bookings)
+      () {
+        final stop = stopById[b['itinerary_stop_id']];
+        final itin = stop == null ? null : itinById[stop['itinerary_id']];
+        return {
+          ...b,
+          if (stop != null) 'stop_name': stop['name'],
+          if (stop != null) 'stop_time': stop['time'],
+          if (stop != null) 'sequence_order': stop['sequence_order'],
+          if (itin != null) 'plan_title': itin['title'],
+          if (itin != null) 'plan_date': itin['date'],
+        };
+      }(),
+  ];
+  int seq(Map r) => (r['sequence_order'] as num?)?.toInt() ?? 0;
+  rows.sort((a, b) {
+    final d = '${b['plan_date'] ?? ''}'.compareTo('${a['plan_date'] ?? ''}');
+    if (d != 0) return d;
+    final s = seq(a).compareTo(seq(b));
+    if (s != 0) return s;
+    return '${b['created_at'] ?? ''}'.compareTo('${a['created_at'] ?? ''}');
+  });
+  return [for (final r in rows) Booking.fromRow(r)];
+}
+
+/// Bookings saved on this phone. Emits again after every change.
+class LocalBookingRepository extends BookingRepository {
+  LocalBookingRepository({LocalStore? store}) : _store = store ?? LocalStore.instance;
+  final LocalStore _store;
+
   @override
   Stream<List<Booking>> watchBookings(String userId) {
-    return powersyncDatabase.watch(
-      'SELECT b.*, s.name AS stop_name, s.time AS stop_time, '
-      'i.title AS plan_title, i.date AS plan_date '
-      'FROM booking_status b '
-      'LEFT JOIN itinerary_stops s ON s.id = b.itinerary_stop_id '
-      'LEFT JOIN itineraries i ON i.id = s.itinerary_id '
-      'WHERE b.user_id = ? '
-      'ORDER BY i.date DESC, s.sequence_order ASC, b.created_at DESC',
-      parameters: [userId],
-    ).map((rs) => [for (final r in rs) Booking.fromRow(Map<String, dynamic>.from(r))]);
-  }
-}
-
-/// Supabase REST: used until PowerSync has synced at least once (or when it
-/// is not configured). Needs a connection.
-class RestBookingRepository extends BookingRepository {
-  @override
-  Stream<List<Booking>> watchBookings(String userId) async* {
-    final rows = await supabase
-        .from('booking_status')
-        .select('*, itinerary_stops(name, time, sequence_order, itineraries(title, date))')
-        .eq('user_id', userId)
-        .order('created_at', ascending: false);
-    yield [
-      for (final row in rows)
-        Booking.fromRow({
-          ...Map<String, dynamic>.from(row),
-          ..._flattenStop(row['itinerary_stops']),
-        }),
-    ];
-  }
-
-  static Map<String, dynamic> _flattenStop(Object? stop) {
-    if (stop is! Map) return const {};
-    final itin = stop['itineraries'];
-    return {
-      'stop_name': stop['name'],
-      'stop_time': stop['time'],
-      if (itin is Map) 'plan_title': itin['title'],
-      if (itin is Map) 'plan_date': itin['date'],
-    };
+    late StreamController<List<Booking>> controller;
+    void emit() => controller.add(joinBookings(
+          [for (final b in _store.rows('booking_status')) if (b['user_id'] == userId) b],
+          _store.rows('itinerary_stops'),
+          _store.rows('itineraries'),
+        ));
+    controller = StreamController<List<Booking>>(
+      onListen: () {
+        emit();
+        _store.changes.addListener(emit);
+      },
+      onCancel: () => _store.changes.removeListener(emit),
+    );
+    return controller.stream;
   }
 }
 
@@ -141,47 +150,17 @@ class WalletScreen extends StatefulWidget {
 class _WalletScreenState extends State<WalletScreen> {
   late BookingRepository _repo;
   late Stream<List<Booking>> _bookings;
-  StreamSubscription? _statusSub;
-
-  String get _userId => widget.userId ?? currentUserId ?? '';
+  String get _userId => widget.userId ?? localUserId;
 
   @override
   void initState() {
     super.initState();
-    _repo = widget.repository ?? _pickRepository();
+    _repo = widget.repository ?? LocalBookingRepository();
     _bookings = _repo.watchBookings(_userId);
-    SupabaseWriteService.changes.addListener(_onDataChanged);
-
-    // Switch from REST to the local database once the first sync finishes.
-    if (widget.repository == null && isPowerSyncReady && _repo is RestBookingRepository) {
-      _statusSub = powersyncDatabase.statusStream.listen((s) {
-        if (s.hasSynced == true && _repo is RestBookingRepository && mounted) {
-          setState(() {
-            _repo = PowerSyncBookingRepository();
-            _bookings = _repo.watchBookings(_userId);
-          });
-        }
-      });
-    }
-  }
-
-  BookingRepository _pickRepository() =>
-      hasPowerSyncData ? PowerSyncBookingRepository() : RestBookingRepository();
-
-  @override
-  void dispose() {
-    SupabaseWriteService.changes.removeListener(_onDataChanged);
-    _statusSub?.cancel();
-    super.dispose();
-  }
-
-  void _onDataChanged() {
-    if (mounted && _repo is RestBookingRepository) _reload();
   }
 
   Future<void> _reload() async {
     setState(() {
-      if (widget.repository == null) _repo = _pickRepository();
       _bookings = _repo.watchBookings(_userId);
     });
   }

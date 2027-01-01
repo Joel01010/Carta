@@ -1,10 +1,8 @@
 # R8 rules for the release build. Keep this file minimal.
 #
 # The Flutter Gradle plugin already adds the keep rules for the Flutter embedding,
-# and each plugin (supabase/app_links, path_provider, url_launcher, powersync,
-# sqlite3_flutter_libs) ships its own consumer rules in its AAR. PowerSync and
-# sqlite3 run as native .so libraries loaded through dart:ffi; R8 does not touch
-# native code, so they need no rules here.
+# and each plugin (path_provider, url_launcher) ships its own consumer rules in
+# its AAR, so they need no rules here.
 
 # The Flutter embedding references Play Core (deferred components / split install)
 # classes that this app does not include. Without this line R8 fails with

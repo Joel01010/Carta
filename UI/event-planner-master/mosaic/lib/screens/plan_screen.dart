@@ -3,10 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_theme.dart';
-import '../core/powersync_connector.dart';
-import '../core/supabase_connector.dart';
-import '../services/carta_api_service.dart';
-import '../services/supabase_write_service.dart';
+import '../services/local_store.dart';
+import '../services/local_write_service.dart';
 import '../widgets/itinerary_card.dart';
 import '../widgets/timeline_route_widget.dart';
 
@@ -95,61 +93,36 @@ ItineraryItem stopRowToItem(Map<String, dynamic> r) {
 abstract class PlanRepository {
   Stream<List<SavedPlan>> watchPlans(String userId);
 
-  Future<bool> deletePlan(SavedPlan plan) => SupabaseWriteService.instance.deletePlan(
-        plan.id,
-        stopIds: [for (final s in plan.stops) s['id']?.toString() ?? ''],
-      );
+  Future<bool> deletePlan(SavedPlan plan) =>
+      LocalWriteService.instance.deletePlan(plan.id);
 
-  /// POST /api/rate — feeds the preferences used for future plans.
+  /// Records a liked / skipped stop; used to personalise future plans.
   Future<bool> rateStop(String stopId, String rating) =>
-      CartaApiService.instance.rateStop(stopId: stopId, rating: rating);
+      LocalWriteService.instance.rateStop(stopId, rating);
 }
 
-/// Local PowerSync database: live updates and available offline.
-class PowerSyncPlanRepository extends PlanRepository {
+/// Plans saved on this phone. Emits again after every change.
+class LocalPlanRepository extends PlanRepository {
+  LocalPlanRepository({LocalStore? store}) : _store = store ?? LocalStore.instance;
+  final LocalStore _store;
+
+  List<SavedPlan> _read(String userId) => groupPlans(
+        [for (final r in _store.rows('itineraries')) if (r['user_id'] == userId) r],
+        _store.rows('itinerary_stops'),
+      );
+
   @override
   Stream<List<SavedPlan>> watchPlans(String userId) {
-    return powersyncDatabase
-        .watch(
-          'SELECT * FROM itineraries WHERE user_id = ?',
-          parameters: [userId],
-          triggerOnTables: const ['itineraries', 'itinerary_stops'],
-        )
-        .asyncMap((itins) async {
-      final stops = await powersyncDatabase.getAll(
-        'SELECT s.* FROM itinerary_stops s '
-        'JOIN itineraries i ON i.id = s.itinerary_id WHERE i.user_id = ?',
-        [userId],
-      );
-      return groupPlans(
-        [for (final r in itins) Map<String, dynamic>.from(r)],
-        [for (final r in stops) Map<String, dynamic>.from(r)],
-      );
-    });
-  }
-}
-
-/// Supabase REST: used until PowerSync has synced at least once (or when it
-/// is not configured). Needs a connection.
-class RestPlanRepository extends PlanRepository {
-  @override
-  Stream<List<SavedPlan>> watchPlans(String userId) async* {
-    final rows = await supabase
-        .from('itineraries')
-        .select('*, itinerary_stops(*)')
-        .eq('user_id', userId)
-        .eq('saved', true);
-    final itins = <Map<String, dynamic>>[];
-    final stops = <Map<String, dynamic>>[];
-    for (final row in rows) {
-      final itin = Map<String, dynamic>.from(row);
-      final children = itin.remove('itinerary_stops');
-      itins.add(itin);
-      if (children is List) {
-        stops.addAll(children.map((s) => Map<String, dynamic>.from(s as Map)));
-      }
-    }
-    yield groupPlans(itins, stops);
+    late StreamController<List<SavedPlan>> controller;
+    void emit() => controller.add(_read(userId));
+    controller = StreamController<List<SavedPlan>>(
+      onListen: () {
+        emit();
+        _store.changes.addListener(emit);
+      },
+      onCancel: () => _store.changes.removeListener(emit),
+    );
+    return controller.stream;
   }
 }
 
@@ -159,8 +132,8 @@ class RestPlanRepository extends PlanRepository {
 
 /// My Plan — every plan the user saved, laid out as a timeline of stops.
 class PlanScreen extends StatefulWidget {
-  /// Overrides for tests; by default the signed-in user and the best
-  /// available data source are used.
+  /// Overrides for tests; by default the on-device user and local storage
+  /// are used.
   final PlanRepository? repository;
   final String? userId;
   const PlanScreen({super.key, this.repository, this.userId});
@@ -172,48 +145,17 @@ class PlanScreen extends StatefulWidget {
 class _PlanScreenState extends State<PlanScreen> {
   late PlanRepository _repo;
   late Stream<List<SavedPlan>> _plans;
-  StreamSubscription? _statusSub;
-
-  String get _userId => widget.userId ?? currentUserId ?? '';
+  String get _userId => widget.userId ?? localUserId;
 
   @override
   void initState() {
     super.initState();
-    _repo = widget.repository ?? _pickRepository();
+    _repo = widget.repository ?? LocalPlanRepository();
     _plans = _repo.watchPlans(_userId);
-    SupabaseWriteService.changes.addListener(_onDataChanged);
-
-    // Switch from REST to the local database once the first sync finishes.
-    if (widget.repository == null && isPowerSyncReady && _repo is RestPlanRepository) {
-      _statusSub = powersyncDatabase.statusStream.listen((s) {
-        if (s.hasSynced == true && _repo is RestPlanRepository && mounted) {
-          setState(() {
-            _repo = PowerSyncPlanRepository();
-            _plans = _repo.watchPlans(_userId);
-          });
-        }
-      });
-    }
-  }
-
-  PlanRepository _pickRepository() =>
-      hasPowerSyncData ? PowerSyncPlanRepository() : RestPlanRepository();
-
-  @override
-  void dispose() {
-    SupabaseWriteService.changes.removeListener(_onDataChanged);
-    _statusSub?.cancel();
-    super.dispose();
-  }
-
-  /// A plan was saved/deleted elsewhere: REST reads have no live updates.
-  void _onDataChanged() {
-    if (mounted && _repo is RestPlanRepository) _reload();
   }
 
   Future<void> _reload() async {
     setState(() {
-      if (widget.repository == null) _repo = _pickRepository();
       _plans = _repo.watchPlans(_userId);
     });
   }
